@@ -95,9 +95,11 @@ describe('MCP server', () => {
     expect((await call('get_task', { id: '1' })).text).toContain('started');
 
     expect((await call('log_decision', { title: 'Use SSE', context: 'c', decision: 'Use SSE for live updates.', consequences: 'x' })).text).toContain(
-      'Logged decision 0001 (proposed)',
+      'Logged decision 0001 (accepted)',
     );
-    expect((await call('get_decisions', { status: 'proposed' })).text).toContain('0001 [proposed]');
+    expect((await call('get_decisions', { status: 'accepted' })).text).toContain('0001 [accepted]');
+    await call('log_decision', { title: 'Maybe GraphQL', context: 'c', decision: 'Ask the user.', consequences: 'x', status: 'proposed' });
+    expect((await call('get_decisions', { status: 'proposed' })).text).toContain('0002 [proposed]');
     expect((await call('get_decision', { id: '0001' })).text).toContain('Use SSE for live updates.');
 
     const note = await call('add_brainstorm_note', { text: 'Try worktrees', kind: 'idea' });

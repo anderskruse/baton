@@ -12,6 +12,7 @@ import {
   agentsTemplate,
   claudePointsToAgents,
   hasHubSnippet,
+  refreshHubSnippet,
 } from '../shared/agents.js';
 import {
   BACKLOG_DIR,
@@ -47,7 +48,7 @@ import { PROJECT_DIR, PROJECT_YAML, parseProjectMeta, patchProjectMeta, serializ
 import { SKILL_DIR, SKILL_FILE, SKILL_MD } from '../shared/skill.js';
 import type { BrainNode, Brainstorm, NodeKind, ProjectMeta } from '../shared/types.js';
 import { atomicWrite, exists, readText, resolveWritable, withLock, writeNew } from './fsutil.js';
-import { currentBranch, git, headSha, isAncestor, log, status } from './git.js';
+import { commitAddingFile, currentBranch, git, headSha, isAncestor, log, status } from './git.js';
 
 /** Agents may only write here. */
 export const AGENT_WRITABLE = [PROJECT_DIR, BACKLOG_DIR];
@@ -142,7 +143,10 @@ export async function draftAutoHandoff(
   const paths = WORK_PATHSPEC;
   let commits;
   if (latest?.commit && (await isAncestor(ctx.repo, latest.commit))) {
-    commits = await log(ctx.repo, { range: `${latest.commit}..HEAD`, max: 50, files: true, paths });
+    const range = `${latest.commit}..HEAD`;
+    // The commit that carried the latest handoff is described by it already.
+    const carrier = await commitAddingFile(ctx.repo, range, `${HANDOFF_DIR}/${latest.file}`);
+    commits = (await log(ctx.repo, { range, max: 50, files: true, paths })).filter((c) => c.sha !== carrier);
   } else if (latest?.date) {
     commits = await log(ctx.repo, { since: latest.date, max: 50, files: true, paths });
   } else {
@@ -496,5 +500,29 @@ export async function initialise(ctx: WriteCtx): Promise<{ created: string[]; ch
     await writeFile(ctx, CLAUDE_MD, addClaudePointer(claudeNow));
     changed.push(CLAUDE_MD);
   }
+  for (const f of await refreshAgentFiles(ctx)) if (!created.includes(f) && !changed.includes(f)) changed.push(f);
   return { created, changed };
+}
+
+/**
+ * Bring the parts varvar owns up to date: the varvar skill (written if
+ * missing or different) and the varvar section of an existing AGENTS.md.
+ * Never touches anything else in AGENTS.md and never creates AGENTS.md.
+ * Run by init and by the Claude Code SessionStart hook.
+ */
+export async function refreshAgentFiles(ctx: WriteCtx): Promise<string[]> {
+  const changed: string[] = [];
+  if ((await readRel(ctx, SKILL_FILE)) !== SKILL_MD) {
+    await writeFile(ctx, SKILL_FILE, SKILL_MD);
+    changed.push(SKILL_FILE);
+  }
+  const agents = await readRel(ctx, AGENTS_MD);
+  if (agents !== null) {
+    const fresh = refreshHubSnippet(agents);
+    if (fresh !== agents) {
+      await writeFile(ctx, AGENTS_MD, fresh);
+      changed.push(AGENTS_MD);
+    }
+  }
+  return changed;
 }

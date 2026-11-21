@@ -1,7 +1,11 @@
 // Claude Code hooks that enforce handoffs.
 //
-// - SessionStart records when the session began (and the repo's state) and
-//   adds a one-paragraph pointer to the latest handoff to Claude's context.
+// - SessionStart records when the session began (and the repo's state), adds
+//   a one-paragraph pointer to the latest handoff to Claude's context and
+//   installs the varvar git hooks if they're missing (see git.ts). It also
+//   refreshes the varvar skill and AGENTS.md's varvar section when outdated.
+// - PreToolUse (Bash) asks for a handoff once before the agent runs
+//   `git commit`, so the handoff and decisions go into that commit.
 // - Stop fires after every turn. It blocks only when this session changed the
 //   repo and no handoff newer than the session start exists. It never blocks
 //   twice in a row (stop_hook_active) and gives up after a few tries, so a
@@ -16,8 +20,9 @@ import { HANDOFF_DIR, nextStepFromHandoff, parseHandoff, refFromFileName, sortHa
 import { listItems, truncate } from '../shared/markdown.js';
 import { hubHome } from '../node/config.js';
 import { exists, readText } from '../node/fsutil.js';
-import { headSha, repoRoot, status } from '../node/git.js';
-import { AGENT_WRITABLE, draftAutoHandoff } from '../node/writes.js';
+import { git, headSha, repoRoot, status } from '../node/git.js';
+import { AGENT_WRITABLE, UI_WRITABLE, draftAutoHandoff, refreshAgentFiles } from '../node/writes.js';
+import { installGitHooks } from './git.js';
 
 export interface HookInput {
   session_id?: string;
@@ -26,6 +31,8 @@ export interface HookInput {
   source?: string;
   reason?: string;
   stop_hook_active?: boolean;
+  tool_name?: string;
+  tool_input?: { command?: unknown };
   background_tasks?: unknown[];
   session_crons?: unknown[];
 }
@@ -37,6 +44,8 @@ interface SessionRecord {
   startHead: string | null;
   fingerprint: string;
   blocks: number;
+  /** HEAD when we last asked for a handoff before a commit; we ask once per HEAD. */
+  commitAskedAt?: string | null;
 }
 
 const MAX_BLOCKS = 2;
@@ -129,7 +138,8 @@ async function latestHandoffContext(repo: string): Promise<string> {
   return [
     `varvar: latest handoff ${h.file} by ${h.agent}, ${h.date}${auto}.`,
     next.length ? `Next: ${next.map((n) => truncate(n, 160)).join(' | ')}` : nextStepFromHandoff(h) ?? '',
-    'Call get_handoff for the full handoff, and write_handoff before you finish (without the MCP tools, use the varvar skill).',
+    'Call get_handoff for the full handoff. Before you commit or finish, call write_handoff and log_decision for lasting choices; ' +
+      'they go into the commit message automatically (without the MCP tools, use the varvar skill).',
   ]
     .filter(Boolean)
     .join('\n');
@@ -141,6 +151,9 @@ export async function onSessionStart(input: HookInput): Promise<string> {
   const existing = await loadRecord(input.session_id);
   if (!existing || existing.repo !== repo) await newRecord(input.session_id, repo);
   void cleanupOldRecords();
+  await installGitHooks(repo, { auto: true }).catch(() => undefined);
+  // Keep the varvar skill and AGENTS.md's varvar section current in every repo.
+  await refreshAgentFiles({ repo, allowed: UI_WRITABLE }).catch(() => undefined);
   return JSON.stringify({
     hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: await latestHandoffContext(repo) },
   });
@@ -167,9 +180,52 @@ export async function onStop(input: HookInput): Promise<string> {
     decision: 'block',
     reason:
       'varvar: this session changed the repo but no handoff has been written since it started. ' +
-      'Call the write_handoff tool (varvar MCP server) with done, next, open_questions and gotchas, then finish. ' +
+      'Call the write_handoff tool (varvar MCP server) with done, next, open_questions and gotchas, ' +
+      'and log_decision for any lasting choice made this session, then finish. ' +
       'Without the MCP tools, write the handoff file as the varvar skill (.claude/skills/varvar/SKILL.md) describes. ' +
       'If the work is not finished, say so in the handoff.',
+  });
+}
+
+/** `git commit` anywhere in a shell command (also `git -C x commit`, after `&&`). */
+export function isGitCommit(command: string): boolean {
+  return /(?:^|[\s;&|(])git(?:\s+-[cC]\s+\S+|\s+--[\w-]+(?:=\S+)?)*\s+commit\b/.test(command);
+}
+
+/**
+ * Before the agent commits, make sure this session's handoff exists, so the
+ * git hooks put it (and the session's decisions) into the commit. Asks once
+ * per HEAD; a repeated commit goes through.
+ */
+export async function onPreToolUse(input: HookInput): Promise<string> {
+  const command = typeof input.tool_input?.command === 'string' ? input.tool_input.command : '';
+  if (input.tool_name !== 'Bash' || !isGitCommit(command)) return '';
+  const repo = await projectRepo(input.cwd);
+  if (!repo || !input.session_id) return '';
+  const rec = await loadRecord(input.session_id);
+  if (!rec || rec.repo !== repo) return '';
+  const head = await headSha(repo);
+  if (rec.commitAskedAt !== undefined && rec.commitAskedAt === head) return '';
+  // A handoff written since the session started, or since its last commit.
+  let since = rec.startedAt;
+  if (head && head !== rec.startHead) {
+    const t = Number((await git(repo, ['log', '-1', '--format=%ct']).catch(() => '')).trim());
+    if (t) since = Math.max(since, t * 1000);
+  }
+  if (await handoffSince(repo, since)) return '';
+  rec.commitAskedAt = head;
+  await saveRecord(rec);
+  return JSON.stringify({
+    hookSpecificOutput: {
+      hookEventName: 'PreToolUse',
+      permissionDecision: 'deny',
+      permissionDecisionReason:
+        'varvar: write the handoff before committing, so it goes into this commit. ' +
+        'Call write_handoff (done, next, open_questions, gotchas) and log_decision for each lasting choice made this session, ' +
+        'then run the same git commit again. The varvar git hook adds the handoff and decisions to the commit message ' +
+        'and stages them; do not paste them into the message yourself. ' +
+        'Without the MCP tools, write the files as the varvar skill (.claude/skills/varvar/SKILL.md) describes.',
+    },
   });
 }
 
@@ -210,11 +266,13 @@ export async function runHook(event: string, stdin: string): Promise<string> {
   switch (event) {
     case 'session-start':
       return onSessionStart(input);
+    case 'pre-tool-use':
+      return onPreToolUse(input);
     case 'stop':
       return onStop(input);
     case 'session-end':
       return onSessionEnd(input);
     default:
-      throw new Error(`Unknown hook "${event}". Use session-start, stop or session-end.`);
+      throw new Error(`Unknown hook "${event}". Use session-start, pre-tool-use, stop or session-end.`);
   }
 }

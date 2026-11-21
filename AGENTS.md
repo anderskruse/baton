@@ -10,12 +10,12 @@ A local web app and MCP server that show every git repo's state in one place. Th
 - Every write goes through `src/node/writes.ts`, which enforces the allowed folders. Agents (MCP) may only write `.project/` and `backlog/`.
 - Tasks must stay readable by Backlog.md's own CLI. Check with `npx backlog.md task list --plain` after changing `src/shared/backlog.ts`.
 - MCP responses must stay under about 4,000 characters (`cap()` in `src/mcp/format.ts`) and end with a hint on how to get more.
-- Never add code that commits on its own, pushes, or merges. Only the "Commit project notes" button commits, and only note files.
+- Never add code that commits on its own, pushes, or merges. Only the "Commit project notes" button commits, and only note files. The varvar git hooks (`src/hooks/git.ts`) may add `.project/` and `backlog/` changes, the varvar skill, a refreshed varvar section of `AGENTS.md`, and the handoff and decisions as text, to a commit someone else makes; they must never block a commit.
+- varvar owns the skill and the `## varvar` section of `AGENTS.md` (`HUB_SNIPPET`); `refreshAgentFiles` rewrites them in every repo at session start, so change them in `src/shared/` and nowhere else.
 - Tests create throwaway git repos in the OS temp dir; set `VARVAR_HOME` to keep tests away from `~/.varvar`.
 
 ## varvar
 - At the start, call get_status and get_handoff for this repo.
-- Before you finish, call write_handoff (done, next, open questions, gotchas).
-- Record lasting choices with log_decision, not only in chat.
+- Before you commit or finish, call write_handoff (done, next, open questions, gotchas) and record lasting choices with log_decision, not only in chat. The varvar git hooks put the handoff and decisions into the commit.
 - Put new ideas in add_brainstorm_note and work items in add_task.
 - Without these tools (no varvar MCP server), follow the varvar skill in .claude/skills/varvar/SKILL.md: it does the same with plain files.

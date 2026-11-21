@@ -37,7 +37,7 @@ export interface McpOptions {
 
 const INSTRUCTIONS = `varvar gives you the state and history of this repo (and the user's other repos).
 - At the start of a session, call get_status and get_handoff for this repo.
-- Before you finish, call write_handoff with done, next, open questions and gotchas.
+- Before you commit or finish, call write_handoff with done, next, open questions and gotchas, and log_decision for lasting choices. The varvar git hooks add both to the next commit and its message.
 - Record lasting choices with log_decision, new ideas with add_brainstorm_note, work items with add_task.
 - "project" defaults to the repo in your working directory; pass a project id from list_projects for other repos.
 Responses are short summaries; follow the hints at the end of a response to get more.`;
@@ -311,7 +311,7 @@ export function createMcpServer(hub: Hub, opts: McpOptions): McpServer {
     {
       title: 'Write handoff',
       description:
-        'Write a new handoff for the next session (human or agent). Call before you finish. Each field takes a list of short bullet points (or Markdown text).',
+        'Write a new handoff for the next session (human or agent). Call before you commit or finish; the next commit carries it in its message. Each field takes a list of short bullet points (or Markdown text).',
       inputSchema: {
         project: projectArg,
         done: listOrText.describe('What was done this session.'),
@@ -330,7 +330,7 @@ export function createMcpServer(hub: Hub, opts: McpOptions): McpServer {
         open_questions: a.open_questions,
         gotchas: a.gotchas,
       });
-      return `Wrote ${file}. It is not committed; the user commits project notes.`;
+      return `Wrote ${file}. The next git commit includes it, with the handoff in the commit message (varvar git hooks).`;
     }),
   );
 
@@ -402,20 +402,23 @@ export function createMcpServer(hub: Hub, opts: McpOptions): McpServer {
     'log_decision',
     {
       title: 'Log decision',
-      description: 'Record a lasting decision as a new ADR with status "proposed" for the user to accept.',
+      description:
+        'Record a lasting decision as a new ADR. It is accepted right away; pass status "proposed" only when the user should decide first.',
       inputSchema: {
         project: projectArg,
         title: z.string().min(3).describe('Short imperative title, e.g. "Use React Flow for the canvas".'),
         context: z.string().describe('Why a decision was needed: the forces and constraints.'),
         decision: z.string().describe('What was decided. Start with a one-sentence summary.'),
         consequences: z.string().describe('What becomes easier or harder as a result.'),
+        status: z.enum(['accepted', 'proposed']).optional().describe('Default "accepted". Use "proposed" for a choice the user should make.'),
         agent: z.string().optional(),
       },
     },
     run(async (a) => {
       const r = await project(a.project);
-      const res = await logDecision(writeCtx(r), { ...a, author: agentName(a.agent) });
-      return `Logged decision ${res.id} (proposed) in ${res.path}.`;
+      const status = a.status ?? 'accepted';
+      const res = await logDecision(writeCtx(r), { ...a, status, author: agentName(a.agent) });
+      return `Logged decision ${res.id} (${status}) in ${res.path}.`;
     }),
   );
 

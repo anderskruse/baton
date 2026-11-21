@@ -11,6 +11,7 @@ import {
   serializeNewTask,
   taskFileName,
 } from '../src/shared/backlog.js';
+import { addCommitNotes, formatCommitNotes, hasCommitNotes, type CommitNotes } from '../src/shared/commitMessage.js';
 import { addNote, brainstormOutline, mergeBrainstorm, parseBrainstorm, serializeBrainstorm } from '../src/shared/brainstorm.js';
 import { decisionFileName, nextDecisionNumber, parseDecision, serializeDecision } from '../src/shared/decision.js';
 import { parseFrontMatter, patchFrontMatter } from '../src/shared/frontmatter.js';
@@ -18,7 +19,7 @@ import { handoffFileName, nextStepFromHandoff, parseHandoff, refFromFileName, se
 import { listItems, toBullets } from '../src/shared/markdown.js';
 import { assignIds } from '../src/shared/project.js';
 import { parseProjectMeta, patchProjectMeta } from '../src/shared/projectMeta.js';
-import { addClaudePointer, claudePointsToAgents, hasHubSnippet } from '../src/shared/agents.js';
+import { HUB_SNIPPET, addClaudePointer, addHubSnippet, claudePointsToAgents, hasHubSnippet, hubSnippetOutdated, refreshHubSnippet } from '../src/shared/agents.js';
 import { SKILL_HANDOFF_EXAMPLE, SKILL_MD } from '../src/shared/skill.js';
 import type { Brainstorm } from '../src/shared/types.js';
 
@@ -144,11 +145,84 @@ describe('varvar skill', () => {
   });
 
   it('shows a decision the parser reads', () => {
-    const example = /```markdown\n(---\nstatus: proposed[\s\S]*?)```/.exec(SKILL_MD)?.[1] ?? '';
+    const example = /```markdown\n(---\nstatus: accepted[\s\S]*?)```/.exec(SKILL_MD)?.[1] ?? '';
     const d = parseDecision('0007-short-title.md', example);
-    expect(d).toMatchObject({ number: 7, title: 'Short title', status: 'proposed', author: 'claude-code' });
+    expect(d).toMatchObject({ number: 7, title: 'Short title', status: 'accepted', author: 'claude-code' });
     expect(d.sections.decision).toBe('What was decided.');
     expect(d.sections.consequences).toBeTruthy();
+  });
+});
+
+describe('commit message notes', () => {
+  const handoff = parseHandoff(
+    '2026-11-20-1430-claude-code.md',
+    serializeHandoff({
+      agent: 'claude-code',
+      date: new Date(2026, 10, 20, 14, 30),
+      done: ['Added the git hooks', 'Tests pass'],
+      next: ['Try it on a real repo'],
+      open_questions: [],
+      gotchas: ['Partial commits skip staging'],
+    }),
+  );
+  const decision = parseDecision(
+    '0007-handoffs-go-in-commits.md',
+    serializeDecision({ number: 7, title: 'Handoffs go in commits', context: 'c', decision: 'Hooks add them. More text.', consequences: 'x', author: 'a' }),
+  );
+  const notes: CommitNotes = { handoffs: [handoff], decisions: [{ decision, added: true }] };
+
+  it('formats the handoff sections and decisions, skipping empty sections', () => {
+    const f = formatCommitNotes(notes)!;
+    expect(f.body).toBe(
+      [
+        'Handoff (claude-code, 2026-11-20 14:30)',
+        'Done:\n- Added the git hooks\n- Tests pass',
+        'Next:\n- Try it on a real repo',
+        'Gotchas:\n- Partial commits skip staging',
+        'Decisions:\n- 0007 Handoffs go in commits (proposed)\n  Hooks add them.',
+      ].join('\n\n'),
+    );
+    expect(f.trailers).toEqual(['Varvar-Handoff: 2026-11-20-1430-claude-code.md', 'Varvar-Decision: 0007']);
+    expect(formatCommitNotes({ handoffs: [], decisions: [] })).toBeNull();
+    const changed = formatCommitNotes({ handoffs: [], decisions: [{ decision, added: false }] })!;
+    expect(changed.body).toContain('(proposed, changed)');
+  });
+
+  it('appends to a -m message and is idempotent', () => {
+    const out = addCommitNotes('Fix the parser\n', notes);
+    expect(out.startsWith('Fix the parser\n\nHandoff (claude-code')).toBe(true);
+    expect(out.endsWith('Varvar-Handoff: 2026-11-20-1430-claude-code.md\nVarvar-Decision: 0007\n')).toBe(true);
+    expect(hasCommitNotes(out)).toBe(true);
+    expect(addCommitNotes(out, notes)).toBe(out);
+  });
+
+  it('keeps an existing trailer block last, joined with ours', () => {
+    const out = addCommitNotes('Fix it\n\nBody.\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n', notes);
+    const paragraphs = out.trim().split('\n\n');
+    expect(paragraphs[1]).toBe('Body.');
+    expect(paragraphs[2]).toMatch(/^Handoff/);
+    expect(paragraphs.at(-1)).toBe(
+      'Varvar-Handoff: 2026-11-20-1430-claude-code.md\nVarvar-Decision: 0007\nCo-Authored-By: Claude <noreply@anthropic.com>',
+    );
+    // A one-paragraph subject that looks like a trailer is still the subject.
+    expect(addCommitNotes('Fix: thing\n', notes).startsWith('Fix: thing\n\nHandoff')).toBe(true);
+  });
+
+  it('keeps the editor template and scissors at the end, and leaves an empty message alone', () => {
+    const template = 'My subject\n\n# Please enter the commit message\n#\n# On branch main\n';
+    const out = addCommitNotes(template, notes);
+    expect(out.startsWith('My subject\n\nHandoff')).toBe(true);
+    expect(out.endsWith('Varvar-Decision: 0007\n\n# Please enter the commit message\n#\n# On branch main\n')).toBe(true);
+
+    const verbose = 'Subject\n# ------------------------ >8 ------------------------\n# Do not modify\ndiff --git a/x b/x\n';
+    const v = addCommitNotes(verbose, notes);
+    expect(v.indexOf('Varvar-Decision')).toBeLessThan(v.indexOf('>8'));
+    expect(v.endsWith('diff --git a/x b/x\n')).toBe(true);
+
+    // Nothing typed: git must still abort the commit.
+    const empty = '\n# Please enter the commit message\n';
+    expect(addCommitNotes(empty, notes)).toBe(empty);
+    expect(addCommitNotes('Subject\n; comment\n', notes, ';')).toMatch(/Varvar-Decision: 0007\n\n; comment\n$/);
   });
 });
 
@@ -304,5 +378,23 @@ describe('small helpers', () => {
     expect(addClaudePointer('# Claude\nbe nice\n')).toBe('# Claude\nbe nice\n\n@AGENTS.md\n');
     expect(hasHubSnippet('# X\n\n## varvar\n- call')).toBe(true);
     expect(hasHubSnippet('# X\n\n## Project Hub\n- call')).toBe(true); // repos initialised before the rename
+  });
+
+  it('refreshes only the varvar section of AGENTS.md', () => {
+    const old = '## varvar\n- At the start, call get_status and get_handoff for this repo.\n- Before you finish, call write_handoff (done, next, open questions, gotchas).\n';
+    const middle = `# X\n\nIntro.\n\n${old}\n## Testing\n- npm test\n`;
+    const fresh = refreshHubSnippet(middle);
+    expect(fresh).toBe(`# X\n\nIntro.\n\n${HUB_SNIPPET}\n## Testing\n- npm test\n`);
+    expect(refreshHubSnippet(fresh)).toBe(fresh);
+    expect(hubSnippetOutdated(middle)).toBe(true);
+    expect(hubSnippetOutdated(fresh)).toBe(false);
+
+    // Section at the end, ### subheadings inside it, and the pre-rename heading.
+    expect(refreshHubSnippet(`# X\n\n${old}### notes\n- mine\n\n\n`)).toBe(`# X\n\n${HUB_SNIPPET}`);
+    expect(refreshHubSnippet('# X\n\n## Project Hub\n- old\n')).toBe(`# X\n\n${HUB_SNIPPET}`);
+    // No section: untouched (adding one is addHubSnippet's job).
+    expect(refreshHubSnippet('# X\n\nIntro.\n')).toBe('# X\n\nIntro.\n');
+    expect(hubSnippetOutdated('# X\n')).toBe(false);
+    expect(addHubSnippet(middle)).toBe(fresh);
   });
 });

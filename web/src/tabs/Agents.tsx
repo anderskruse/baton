@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { contentHash } from '@shared/datasource';
-import { claudePointsToAgents, hasHubSnippet } from '@shared/agents';
+import { claudePointsToAgents, hasHubSnippet, hubSnippetOutdated } from '@shared/agents';
 import { useAction, useSource } from '../lib/app';
 import { Empty, Md } from '../components/ui';
 import type { TabProps } from '../pages/Project';
@@ -54,6 +54,16 @@ export function AgentsTab({ detail, reload }: TabProps) {
           {w && (
             <button className="btn btn-small" disabled={busy} onClick={() => run(async () => { await w.addHubSnippet(id); await reload(); }, 'Added the varvar section')}>
               Add section
+            </button>
+          )}
+        </div>
+      )}
+      {snippetOk && hubSnippetOutdated(detail.agentsMd) && (
+        <div className="alert alert-warn">
+          The varvar section in AGENTS.md is out of date. It updates on the next Claude Code session, or now:
+          {w && (
+            <button className="btn btn-small" disabled={busy} onClick={() => run(async () => { await w.addHubSnippet(id); await reload(); }, 'Updated the varvar section')}>
+              Update section
             </button>
           )}
         </div>

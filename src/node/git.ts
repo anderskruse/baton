@@ -260,9 +260,13 @@ export async function log(
   return entries;
 }
 
-export async function countCommits(cwd: string, range: string, paths: string[] = []): Promise<number | null> {
-  const out = await tryGit(cwd, ['rev-list', '--count', range, ...(paths.length ? ['--', ...paths] : [])]);
-  return out ? Number(out.trim()) : null;
+/**
+ * The commit in `range` that added `file`, e.g. the work commit a handoff rode
+ * along with (the varvar pre-commit hook stages pending notes).
+ */
+export async function commitAddingFile(cwd: string, range: string, file: string): Promise<string | null> {
+  const out = await tryGit(cwd, ['log', '-1', '--format=%H', '--diff-filter=A', range, '--', file]);
+  return out?.trim() || null;
 }
 
 export async function isAncestor(cwd: string, commit: string, of = 'HEAD'): Promise<boolean> {

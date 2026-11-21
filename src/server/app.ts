@@ -7,6 +7,7 @@ import { NODE_KINDS, PROJECT_STATUSES, type HubEvent } from '../shared/types.js'
 import { PathError } from '../node/fsutil.js';
 import { NotFound, type Hub, type RepoRef } from '../node/hub.js';
 import { commitNotes } from '../node/commit.js';
+import { installGitHooks } from '../hooks/git.js';
 import { userName } from '../node/git.js';
 import {
   ConflictError,
@@ -178,7 +179,10 @@ export function createApp(hub: Hub, opts: AppOptions): Hono {
   // ---- writes ----
   app.post('/api/projects/:id/init', async (c) => {
     const r = await repo(c);
-    return c.json(await done(r, await initialise(ctx(r))));
+    const res = await initialise(ctx(r));
+    // Handoffs and decisions travel with commits from now on (never overwrites other hooks).
+    await installGitHooks(r.path, { auto: true }).catch(() => undefined);
+    return c.json(await done(r, res));
   });
   app.put('/api/projects/:id/meta', async (c) => {
     const r = await repo(c);

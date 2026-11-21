@@ -22,9 +22,12 @@ Usage:
   varvar init [PATH]                      Create .project/, AGENTS.md, the CLAUDE.md pointer and the varvar skill
   varvar handoff draft [PATH]             Draft an "auto, unreviewed" handoff from recent commits
   varvar setup claude [--scope user|project] [--write]
-                                          Register the MCP server and handoff hooks with Claude Code
-  varvar hook <session-start|stop|session-end>
+                                          Add the handoff hooks to Claude Code and register the MCP server
+  varvar setup git [PATH] [--remove]      Install the git hooks that put handoffs and decisions in commits
+  varvar hook <session-start|pre-tool-use|stop|session-end>
                                           Claude Code hook entry points (reads JSON on stdin)
+  varvar git-hook <pre-commit|commit-msg> [ARGS]
+                                          git hook entry points (installed by init and setup git)
   varvar export [--out FILE]              Write snapshot.json for the read-only snapshot mode
   varvar cache clear                      Delete the cache (it is rebuilt on the next scan)
   varvar config                           Show the config file path and settings
@@ -46,6 +49,12 @@ async function repoArg(p: string | undefined): Promise<string> {
   const root = await repoRoot(path.resolve(p ?? '.'));
   if (!root) throw new Error(`${path.resolve(p ?? '.')} is not inside a git repo`);
   return root;
+}
+
+function printGitHooks(res: { dir: string; installed: string[]; unchanged: string[]; skipped: { hook: string; reason: string }[] }): void {
+  if (res.installed.length) console.log(`git hooks: installed ${res.installed.join(', ')} in ${res.dir}`);
+  if (res.unchanged.length && !res.installed.length) console.log(`git hooks: ${res.unchanged.join(', ')} already installed`);
+  for (const s of res.skipped) console.log(`git hooks: skipped ${s.hook}: ${s.reason}`);
 }
 
 async function main(argv: string[]): Promise<void> {
@@ -123,6 +132,8 @@ async function main(argv: string[]): Promise<void> {
     for (const f of res.created) console.log(`created  ${f}`);
     for (const f of res.changed) console.log(`updated  ${f}`);
     if (!res.created.length && !res.changed.length) console.log('Already initialised.');
+    const { installGitHooks } = await import('./hooks/git.js');
+    printGitHooks(await installGitHooks(repo, { auto: true }));
     return;
   }
 
@@ -147,9 +158,34 @@ async function main(argv: string[]): Promise<void> {
     return;
   }
 
+  if (cmd === 'git-hook') {
+    const { runGitHook } = await import('./hooks/git.js');
+    try {
+      await runGitHook(rest[0] ?? '', rest.slice(1));
+    } catch (e) {
+      // Never block a commit because of varvar.
+      process.stderr.write(`varvar git hook: ${(e as Error).message}\n`);
+    }
+    return;
+  }
+
+  if (cmd === 'setup' && rest[0] === 'git') {
+    const { values, positionals } = parseArgs({ args: rest.slice(1), allowPositionals: true, options: { remove: { type: 'boolean' } } });
+    const repo = await repoArg(positionals[0]);
+    const { installGitHooks, removeGitHooks } = await import('./hooks/git.js');
+    if (values.remove) {
+      const res = await removeGitHooks(repo);
+      console.log(res.removed.length ? `Removed ${res.removed.join(', ')} from ${res.dir}` : 'No varvar git hooks to remove.');
+      console.log('varvar will not reinstall them in this repo (git config varvar.hooks false).');
+    } else {
+      printGitHooks(await installGitHooks(repo));
+    }
+    return;
+  }
+
   if (cmd === 'setup') {
     const [target, ...more] = rest;
-    if (target !== 'claude') throw new Error('Usage: varvar setup claude [--scope user|project] [--write]');
+    if (target !== 'claude') throw new Error('Usage: varvar setup claude [--scope user|project] [--write]  |  varvar setup git [PATH] [--remove]');
     const { values } = parseArgs({ args: more, options: { scope: { type: 'string' }, write: { type: 'boolean' }, repo: { type: 'string' } } });
     const scope = values.scope === 'project' ? 'project' : 'user';
     const { setupClaude } = await import('./hooks/setup.js');
@@ -157,7 +193,13 @@ async function main(argv: string[]): Promise<void> {
     const res = await setupClaude({ scope, repo, write: !!values.write });
     console.log(`${res.written ? 'Wrote' : 'Would write'} ${res.settingsFile}:\n${res.settingsJson}`);
     if (res.mcpFile) console.log(`${res.written ? 'Wrote' : 'Would write'} ${res.mcpFile}:\n${res.mcpJson}`);
-    if (res.mcpCommand) console.log(`Register the MCP server for all repos with:\n  ${res.mcpCommand}\n`);
+    const reg = res.mcpRegistered;
+    if (reg?.status === 'added' || reg?.status === 'updated') console.log(`MCP server ${reg.status} for all repos (claude mcp, user scope).`);
+    else if (reg?.status === 'unchanged') console.log('MCP server already registered for all repos.');
+    else if (res.mcpCommand) {
+      if (reg && 'error' in reg) console.log(`Could not register the MCP server (${reg.error}).`);
+      console.log(`${res.written ? 'Register it yourself' : 'With --write this also registers the MCP server for all repos'}:\n  ${res.mcpCommand}\n`);
+    }
     if (!res.written) console.log('Nothing written. Re-run with --write to apply.');
     return;
   }

@@ -35,7 +35,7 @@ description: Read and write this repo's varvar project notes (handoffs, decision
 
 The varvar MCP tools are a convenience; everything they do is files in this repo. When the tools are missing, do the same by hand.
 
-Only write under \`.project/\` and \`backlog/\`. Never commit, push or merge: the user commits notes from the varvar UI.
+Only write under \`.project/\` and \`backlog/\`. Never commit, push or merge unless the user asks. When you do commit, write the handoff (and any decisions) first: the varvar git hooks, when installed, add \`.project/\` and \`backlog/\` changes to the commit and the handoff and decisions to its message. Without the hooks, \`git add .project backlog\` with your commit.
 
 ## At the start
 
@@ -44,7 +44,7 @@ Only write under \`.project/\` and \`backlog/\`. Never commit, push or merge: th
 3. See what happened since: \`git log --oneline <commit from the handoff>..HEAD\`.
 4. Optional: \`ls .project/decisions/\` for lasting choices, \`npx backlog.md task list --plain\` for open tasks.
 
-## Before you finish: write a handoff
+## Before you commit or finish: write a handoff
 
 Create a new file (never edit an old one) named with the local time and your agent name:
 
@@ -61,11 +61,11 @@ Keep all four sections, use \`- None\` for an empty one, and say so in Next if t
 
 ## Lasting choices: log a decision
 
-Create \`.project/decisions/NNNN-short-title.md\`, where NNNN is one more than the highest existing number:
+Create \`.project/decisions/NNNN-short-title.md\`, where NNNN is one more than the highest existing number. Decisions you log count as accepted; use \`status: proposed\` only for a choice the user should make:
 
 \`\`\`markdown
 ---
-status: proposed
+status: accepted
 date: 2026-11-01
 author: claude-code
 ---

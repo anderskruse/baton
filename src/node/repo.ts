@@ -3,7 +3,8 @@ import { NOTE_PATHS, WORK_PATHSPEC } from '../shared/agents.js';
 import { buildDetail, buildSummary, readProjectFiles, readProjectFilesFull, type ProjectFiles } from '../shared/project.js';
 import type { GitSignals, ProjectDetail, ProjectSummary } from '../shared/types.js';
 import { fsReader } from './fsutil.js';
-import { countCommits, gitSignals, isAncestor, log, remoteUrl, shortRemote, status } from './git.js';
+import { HANDOFF_DIR } from '../shared/handoff.js';
+import { commitAddingFile, git, gitSignals, isAncestor, log, remoteUrl, shortRemote, status } from './git.js';
 
 const EMPTY_GIT: GitSignals = {
   lastCommit: null,
@@ -21,13 +22,20 @@ const EMPTY_GIT: GitSignals = {
 /**
  * Commits on HEAD since the newest handoff (by its recorded commit, else its
  * date). Commits that only touch project notes don't count: committing the
- * handoff itself is not new work.
+ * handoff itself is not new work. Nor does the work commit the handoff was
+ * committed with: the handoff describes that commit.
  */
 export async function commitsSinceHandoff(repo: string, files: ProjectFiles): Promise<number | null> {
   const h = files.latestHandoff;
   if (!h) return null;
   if (h.commit && /^[0-9a-f]{4,40}$/i.test(h.commit) && (await isAncestor(repo, h.commit))) {
-    return countCommits(repo, `${h.commit}..HEAD`, WORK_PATHSPEC);
+    const range = `${h.commit}..HEAD`;
+    const [out, carrier] = await Promise.all([
+      git(repo, ['rev-list', range, '--', ...WORK_PATHSPEC]).catch(() => null),
+      commitAddingFile(repo, range, `${HANDOFF_DIR}/${h.file}`),
+    ]);
+    if (out === null) return null;
+    return out.split('\n').filter((sha) => sha && sha !== carrier).length;
   }
   if (h.date) {
     const entries = await log(repo, { since: h.date, max: 500, paths: WORK_PATHSPEC });

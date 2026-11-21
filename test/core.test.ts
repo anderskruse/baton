@@ -2,6 +2,8 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, promises as fs, rmSync, symlinkSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { HUB_SNIPPET } from '../src/shared/agents.js';
+import { SKILL_MD } from '../src/shared/skill.js';
 import { openCache } from '../src/node/cache.js';
 import { commitNotes } from '../src/node/commit.js';
 import type { HubConfig } from '../src/node/config.js';
@@ -230,6 +232,19 @@ describe('writes', () => {
     expect((await summarizeRepo(repo, 'draft', 30)).commitsSinceHandoff).toBe(1);
   });
 
+  it('init brings an outdated skill and varvar section up to date, keeping the rest', async () => {
+    const repo = makeRepo(root, 'refresh');
+    await initialise({ repo, allowed: UI_WRITABLE });
+    write(repo, '.claude/skills/varvar/SKILL.md', 'old skill\n');
+    write(repo, 'AGENTS.md', '# R\n\nMy rules.\n\n## varvar\n- Before you finish, call write_handoff.\n\n## Mine\n- keep\n');
+    const res = await initialise({ repo, allowed: UI_WRITABLE });
+    expect(res.changed.sort()).toEqual(['.claude/skills/varvar/SKILL.md', 'AGENTS.md']);
+    expect(await fs.readFile(path.join(repo, '.claude/skills/varvar/SKILL.md'), 'utf8')).toBe(SKILL_MD);
+    const agents = await fs.readFile(path.join(repo, 'AGENTS.md'), 'utf8');
+    expect(agents).toBe(`# R\n\nMy rules.\n\n${HUB_SNIPPET}\n## Mine\n- keep\n`);
+    expect((await initialise({ repo, allowed: UI_WRITABLE })).changed).toEqual([]);
+  });
+
   it('commits only project notes and leaves other staged work alone', async () => {
     const repo = makeRepo(root, 'commit');
     await initialise({ repo, allowed: UI_WRITABLE });
@@ -245,6 +260,27 @@ describe('writes', () => {
     expect(committed).toContain('.claude/skills/varvar/SKILL.md');
     expect(sh(repo, 'status', '--short')).toBe('M  README.md\n?? scratch.txt\n');
     await expect(commitNotes(repo)).rejects.toThrow(/No changes/);
+    // The full message carries the handoff text and the Varvar-* trailers.
+    const body = sh(repo, 'log', '-1', '--format=%B');
+    expect(body).toMatch(/^Handoff \(x, /m);
+    expect(body).toContain('Done:\n- a');
+    expect(body.trim().split('\n').at(-1)).toMatch(/^Varvar-Handoff: \d{4}-.*-x\.md$/);
+  });
+
+  it('does not count the work commit that carried the handoff', async () => {
+    const repo = makeRepo(root, 'carrier');
+    await initialise({ repo, allowed: UI_WRITABLE });
+    sh(repo, 'add', '-A');
+    sh(repo, 'commit', '-qm', 'init notes');
+    await writeHandoff({ repo, allowed: AGENT_WRITABLE }, { agent: 'x', done: 'feature', next: 'more' });
+    write(repo, 'feature.ts', 'x');
+    sh(repo, 'add', '-A');
+    sh(repo, 'commit', '-qm', 'feature with its handoff');
+    expect((await summarizeRepo(repo, 'carrier', 30)).commitsSinceHandoff).toBe(0);
+    write(repo, 'more.ts', 'y');
+    sh(repo, 'add', '-A');
+    sh(repo, 'commit', '-qm', 'more work');
+    expect((await summarizeRepo(repo, 'carrier', 30)).commitsSinceHandoff).toBe(1);
   });
 
   it('merges commits, handoffs and decisions into one timeline', async () => {
