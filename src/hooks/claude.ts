@@ -24,6 +24,7 @@ import { git, headSha, repoRoot, status } from '../node/git.js';
 import { AGENT_WRITABLE, UI_WRITABLE, draftAutoHandoff, refreshAgentFiles } from '../node/writes.js';
 import { installGitHooks } from './git.js';
 import { hubCommand } from './setup.js';
+import { runsGitCommit } from './shell.js';
 
 export interface HookInput {
   session_id?: string;
@@ -192,9 +193,12 @@ export async function onStop(input: HookInput): Promise<string> {
   });
 }
 
-/** `git commit` anywhere in a shell command (also `git -C x commit`, after `&&`). */
+/**
+ * The shell command runs `git commit` (also `git -C x commit`, after `&&`, in
+ * `bash -c`), not just mentions it in quotes, a heredoc or a comment.
+ */
 export function isGitCommit(command: string): boolean {
-  return /(?:^|[\s;&|(])git(?:\s+-[cC]\s+\S+|\s+--[\w-]+(?:=\S+)?)*\s+commit\b/.test(command);
+  return runsGitCommit(command);
 }
 
 /**

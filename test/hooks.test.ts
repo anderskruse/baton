@@ -117,6 +117,42 @@ describe('handoff before commit (PreToolUse)', () => {
     expect(isGitCommit('gitcommit')).toBe(false);
   });
 
+  it('find a real git commit wherever a command can start', () => {
+    expect(isGitCommit('FOO=1 git commit -m x')).toBe(true);
+    expect(isGitCommit('env GIT_AUTHOR_NAME=a git commit -m x')).toBe(true);
+    expect(isGitCommit('(cd sub && git commit -m x)')).toBe(true);
+    expect(isGitCommit('npm test; git commit -m x')).toBe(true);
+    expect(isGitCommit('npm test\ngit commit -m x')).toBe(true);
+    expect(isGitCommit('npm test || git commit -m x')).toBe(true);
+    expect(isGitCommit('echo $(git commit -m x)')).toBe(true);
+    expect(isGitCommit('git -C "my dir" commit -m x')).toBe(true);
+    expect(isGitCommit('git --no-pager --git-dir .git commit')).toBe(true);
+    expect(isGitCommit('/usr/bin/git commit -m x')).toBe(true);
+    expect(isGitCommit('bash -c "git add -A && git commit -m x"')).toBe(true);
+    expect(isGitCommit('if true; then git commit -m x; fi')).toBe(true);
+    expect(isGitCommit("git commit -m \"$(cat <<'EOF'\nSubject\n\nBody\nEOF\n)\"")).toBe(true);
+  });
+
+  it('ignore git commit in quotes, heredoc bodies and comments', () => {
+    expect(isGitCommit('echo "then run git commit again"')).toBe(false);
+    expect(isGitCommit("grep -n 'git commit' src/hooks/claude.ts")).toBe(false);
+    expect(isGitCommit('ls # git commit later')).toBe(false);
+    expect(isGitCommit("python3 - <<'EOF'\nmsg = 'run the same git commit again'\ngit commit\nEOF")).toBe(false);
+    expect(isGitCommit('cat <<-END > notes.txt\n\tgit commit -m x\n\tEND\necho done')).toBe(false);
+    expect(isGitCommit('git commit-tree HEAD^{tree}')).toBe(false);
+    expect(isGitCommit('git log --format=%s -1 commit')).toBe(false);
+    // Text after a heredoc is a command again.
+    expect(isGitCommit("cat > f <<EOF\ngit commit\nEOF\ngit commit -m x")).toBe(true);
+    // The command that tripped the hook on 2026-12-16 (shortened).
+    const script = `cd /x && python3 - <<'EOF'
+p='src/hooks/claude.ts'; s=open(p).read()
+s=s.replace("'then run the same git commit again. '", "")
+open(p,'w').write(s)
+EOF
+grep -n "write_handoff" src/hooks/claude.ts`;
+    expect(isGitCommit(script)).toBe(false);
+  });
+
   it('asks once per HEAD for a handoff before the agent commits', async () => {
     const repo = makeRepo(root, 'precommit');
     write(repo, '.project/project.yaml', 'name: p\n');
