@@ -1,6 +1,6 @@
 # varvar
 
-A local web app that shows all my git repos in one place and gives coding agents the same view over MCP. Each project gets a page for agent instructions, handoffs, decisions, tasks and a brainstorm canvas. Everything lives as files in the repos, so git is the history.
+A local web app that shows all my git repos in one place, and a skill, hooks and a CLI that make coding agents keep each repo's notes up to date. Each project gets a page for agent instructions, handoffs, decisions, tasks and a brainstorm canvas. Everything lives as files in the repos, so git is the history.
 
 ## Quick start
 
@@ -37,7 +37,7 @@ The first run creates `~/.varvar/config.yaml` with the folders it found (`~/code
 <repo>/
 ├── AGENTS.md               canonical agent instructions
 ├── CLAUDE.md               pointer: @AGENTS.md
-├── .claude/skills/varvar/  the same workflow as plain file edits, for sessions without the MCP server
+├── .claude/skills/varvar/  how agents read and write these notes (the varvar skill)
 ├── backlog/                tasks in Backlog.md format (its CLI, board and MCP keep working)
 └── .project/
     ├── project.yaml        name, summary, status (active/paused/archived), tags, next_step
@@ -81,43 +81,35 @@ They work for any commit, by you or an agent, from any tool. They never block a 
 
 `varvar init` and the Claude Code `SessionStart` hook install them in `.git/hooks`. They never overwrite a hook someone else wrote, and skip repos with `core.hooksPath` (husky and co.). In those cases, call `varvar git-hook pre-commit` and `varvar git-hook commit-msg "$1"` from your own hooks. `varvar setup git [PATH]` installs them by hand; `varvar setup git --remove` removes them and keeps them off in that repo (`git config varvar.hooks false`).
 
-## Agents: MCP server
+## Agents: the varvar skill
 
-`varvar mcp` runs an MCP server over stdio. Its default project is the repo in the agent's working directory; pass `project` (an id from `list_projects`) to look at any other repo.
+Agents keep the notes as plain files; there is no varvar server to connect to. `init` writes `.claude/skills/varvar/SKILL.md`, and the varvar section in `AGENTS.md` points every agent to it. The skill tells an agent how to:
 
-| Tool | Returns or does |
-| --- | --- |
-| `list_projects(filter?, status?)` | One line per repo: id, name, status, last commit, next step |
-| `get_status(project?)` | Signals, next step, latest handoff, open task count |
-| `get_handoff(project?, count=1)` | Newest handoff(s) in full |
-| `changes_since(project?, since?)` | Commit summaries and files touched since a date, a commit or the last handoff (default); no diffs |
-| `get_decisions(project?, status?)` / `get_decision(id)` | One line per decision / the full text |
-| `get_tasks(project?, status?)` / `get_task(id)` | Compact task list / one task in full |
-| `get_brainstorm(project?)` | The canvas as an indented outline, plus the Inbox |
-| `search_history(query, project?)` | Matches across commits, handoffs, decisions and tasks; all repos when no project is given |
-| `write_handoff(done, next, open_questions, gotchas)` | New handoff file |
-| `add_task`, `update_task` | Backlog.md task created or changed |
-| `log_decision(title, context, decision, consequences, status?)` | New ADR, *accepted* unless the agent passes `status: "proposed"` for a choice you should make |
-| `add_brainstorm_note(text, kind, link_from?)` | New node in the canvas Inbox |
+- read the latest handoff and what changed since (`git log` from its commit);
+- write a new handoff and log decisions before committing or finishing (the formats, by example);
+- add and change tasks with Backlog.md's own CLI (`npx backlog.md task create`);
+- put ideas in the brainstorm Inbox with `varvar note`, and search all repos with `varvar search`.
 
-Responses are capped at about 4,000 characters and say how to get more. Writes record the agent (from the MCP client name, or an `agent` argument) and the time, and can only touch `.project/` and `backlog/`. No tool commits, pushes or runs shell commands.
+```sh
+varvar note "Try worktrees for parallel agents" --kind idea --agent claude-code   # kinds: idea, question, risk, note
+varvar search "live updates"                                                      # commits, handoffs, decisions, tasks in every repo
+varvar search "live updates" --repo .                                             # one repo
+```
 
-## Agents without the MCP server: the varvar skill
+`varvar note` writes only `.project/brainstorm.json`; the note waits in the Inbox until you place or discard it. When `varvar` isn't on PATH, the `SessionStart` message gives the agent the full command. Everything else needs no varvar install, so the skill works in cloud sessions, on other machines and with any agent that can edit files.
 
-Everything the MCP tools do is files in the repo, so `init` also writes `.claude/skills/varvar/SKILL.md`. It tells an agent how to read the latest handoff and write a new one, log a decision and add a task (through Backlog.md's own CLI) by hand, with no varvar install. Use it in cloud sessions, on other machines, or with agents that have no MCP. The varvar section in `AGENTS.md` points to it, and the hooks accept a hand-written handoff like any other. Brainstorm notes aren't covered; ideas go in the handoff's Open questions.
+Earlier versions also ran an MCP server (`varvar mcp`). It is gone: everything it did was these files. `varvar setup claude --write` removes its old registration.
 
 ## Automatic handoffs (Claude Code)
 
 ```sh
 varvar setup claude               # shows what it would change (user scope: all repos)
-varvar setup claude --write       # adds the hooks to ~/.claude/settings.json and runs `claude mcp add --scope user varvar …`
+varvar setup claude --write       # adds the hooks to ~/.claude/settings.json and removes an old varvar MCP server
 ```
 
-With `--write`, an existing `varvar` MCP entry that already runs this install is left alone; one pointing elsewhere is replaced. Without the `claude` CLI on PATH, the command prints the `claude mcp add` line to run yourself.
+With `--write`, it runs `claude mcp remove varvar --scope user` if an earlier version registered the MCP server. Use `--scope project` to write `<repo>/.claude/settings.json` instead (and drop `varvar` from `<repo>/.mcp.json`). Handoffs are enforced in three layers:
 
-Use `--scope project` to write `<repo>/.claude/settings.json` and `<repo>/.mcp.json` instead. Handoffs are enforced in three layers:
-
-1. **AGENTS.md** tells every agent to call `get_status` and `get_handoff` first, and `write_handoff` and `log_decision` before committing or finishing.
+1. **AGENTS.md and the skill** tell every agent to read the latest handoff first, and to write a handoff and log decisions before committing or finishing.
 2. **Hooks.** `SessionStart` records when the session began, adds a short pointer to the latest handoff to Claude's context, installs the git hooks and refreshes the varvar skill and section. `PreToolUse` catches the agent's `git commit` and, once per HEAD, asks it to write the handoff and log decisions first, so they go into that commit; if the agent retries without one, the commit goes through. `Stop` runs after *every* turn, so it only blocks when this session changed the repo (outside the note files) and no handoff has been written since the session started. It never blocks twice in a row and gives up after two tries, so a session can't get stuck.
 3. **Fallback.** `SessionEnd` drafts a handoff from the commits since the last one, marked `auto: true, reviewed: false`, when the session still ended without one. The project page shows it as *auto, unreviewed* with a **Mark reviewed** button. For agents without hooks, use **Draft from commits** or `varvar handoff draft`.
 
@@ -138,14 +130,16 @@ Asset URLs are relative and routing uses the URL hash, so the same build works a
 ## Security
 
 - The server binds to `127.0.0.1` and rejects requests whose `Host` isn't localhost (DNS rebinding) and non-GET requests from another `Origin` or without `Content-Type: application/json` (cross-site requests). To reach it through a forwarded port, add that hostname to `allowed_hosts` in the config (or `HUB_ALLOWED_HOSTS`).
-- File reads and writes are confined to the repo (no `..`, no `.git/`, no symlinks out). Agents write only to `.project/` and `backlog/`; the UI can also edit `AGENTS.md` and `CLAUDE.md`. The git hooks only stage `.project/`, `backlog/`, the varvar skill and varvar's own section of `AGENTS.md`.
+- File reads and writes are confined to the repo (no `..`, no `.git/`, no symlinks out). Agent-facing writes (hooks, `varvar note`) touch only `.project/` and `backlog/`; the UI can also edit `AGENTS.md` and `CLAUDE.md`. The git hooks only stage `.project/`, `backlog/`, the varvar skill and varvar's own section of `AGENTS.md`.
 - No telemetry. The SQLite cache (`~/.varvar/cache.db`) only holds what a rescan rebuilds; `varvar cache clear` deletes it.
 
 ## CLI
 
 ```
 varvar [serve] [--port N] [--no-open]  start the web app
-varvar mcp [--repo PATH]             MCP server over stdio
+varvar search QUERY [--repo PATH]    search commits, handoffs, decisions and tasks in every repo
+varvar note TEXT [--kind K] [--agent NAME] [--repo PATH]
+                                     add a note to the brainstorm Inbox
 varvar list                          overview in the terminal
 varvar init [PATH]                   initialise a repo
 varvar handoff draft [PATH]          draft an auto handoff from recent commits
@@ -164,12 +158,12 @@ Settings live in `~/.varvar/config.yaml` (`roots`, `repos`, `ignore`, `max_depth
 
 ```sh
 npm run dev         # varvar API with reload on :4319 + Vite dev server with HMR (open the Vite URL)
-npm test            # vitest: formats, git signals, writes, MCP, hooks, HTTP API
+npm test            # vitest: formats, git signals, writes, agent commands, hooks, HTTP API
 npm run typecheck
 npm run build       # dist/server (tsc) + dist/web (vite)
 ```
 
-Layout: `src/shared/` (types, file formats, the DataSource interface; browser-safe), `src/node/` (scanning, git, writes, cache, watcher), `src/server/` (Hono API + SSE), `src/mcp/`, `src/hooks/`, `src/cli.ts`, and `web/` (React UI).
+Layout: `src/shared/` (types, file formats, the DataSource interface; browser-safe), `src/node/` (scanning, git, writes, cache, watcher), `src/server/` (Hono API + SSE), `src/hooks/`, `src/cli.ts`, and `web/` (React UI).
 
 ## Not built yet
 

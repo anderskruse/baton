@@ -1,4 +1,5 @@
-// `varvar setup claude`: register the MCP server and the handoff hooks with Claude Code.
+// `varvar setup claude`: add the handoff hooks to Claude Code, and remove the
+// MCP server earlier versions registered (agents now use the varvar skill).
 // (`varvar setup git` installs the git hooks: see git.ts.)
 import { execFile } from 'node:child_process';
 import { existsSync, promises as fs } from 'node:fs';
@@ -66,17 +67,16 @@ export function mergeHooks(settings: Settings, hooks: Record<string, HookGroup[]
 export interface SetupResult {
   settingsFile: string;
   settingsJson: string;
+  /** Project scope: the .mcp.json that still lists a varvar server, else null. */
   mcpFile: string | null;
+  /** That file without the varvar entry. */
   mcpJson: string | null;
-  mcpCommand: string | null;
-  /** What happened to the user-scope MCP registration on --write. */
-  mcpRegistered: McpRegistration | null;
+  /** What happened to an old user-scope MCP registration on --write. */
+  mcpRemoved: McpRemoval | null;
   written: boolean;
 }
 
-export type McpRegistration =
-  | { status: 'added' | 'updated' | 'unchanged' }
-  | { status: 'no-claude' | 'failed'; error: string };
+export type McpRemoval = { status: 'removed' | 'absent' } | { status: 'no-claude' | 'failed'; error: string };
 
 function run(cmd: string, args: string[]): Promise<{ code: number; stdout: string; stderr: string; missing: boolean }> {
   return new Promise((resolve) => {
@@ -93,20 +93,17 @@ function run(cmd: string, args: string[]): Promise<{ code: number; stdout: strin
 }
 
 /**
- * Register varvar's MCP server with Claude Code at user scope by running the
- * \`claude\` CLI. Leaves an existing "varvar" entry alone when it already runs
- * this install; replaces it when it points somewhere else.
+ * Remove the "varvar" MCP server that earlier versions registered with Claude
+ * Code at user scope. Its `varvar mcp` command no longer exists.
  */
-export async function registerClaudeMcp(opts: { claude?: string; parts?: string[] } = {}): Promise<McpRegistration> {
+export async function removeClaudeMcp(opts: { claude?: string } = {}): Promise<McpRemoval> {
   const claude = opts.claude ?? 'claude';
-  const [node, bin] = opts.parts ?? hubCommandParts();
   const current = await run(claude, ['mcp', 'get', 'varvar']);
   if (current.missing) return { status: 'no-claude', error: `\`${claude}\` is not on PATH` };
-  if (current.code === 0 && current.stdout.includes(bin)) return { status: 'unchanged' };
-  if (current.code === 0) await run(claude, ['mcp', 'remove', 'varvar', '--scope', 'user']);
-  const added = await run(claude, ['mcp', 'add', '--scope', 'user', 'varvar', '--', node, bin, 'mcp']);
-  if (added.code !== 0) return { status: 'failed', error: (added.stderr || added.stdout).trim() || `exit ${added.code}` };
-  return { status: current.code === 0 ? 'updated' : 'added' };
+  if (current.code !== 0) return { status: 'absent' };
+  const removed = await run(claude, ['mcp', 'remove', 'varvar', '--scope', 'user']);
+  if (removed.code !== 0) return { status: 'failed', error: (removed.stderr || removed.stdout).trim() || `exit ${removed.code}` };
+  return { status: 'removed' };
 }
 
 async function readJson(file: string): Promise<Record<string, unknown>> {
@@ -123,7 +120,7 @@ export async function setupClaude(opts: {
   repo: string;
   write: boolean;
   home?: string;
-  /** The claude CLI to register the MCP server with (tests pass a fake). */
+  /** The claude CLI to remove an old MCP registration with (tests pass a fake). */
   claude?: string;
 }): Promise<SetupResult> {
   const cmd = hubCommand();
@@ -134,23 +131,23 @@ export async function setupClaude(opts: {
 
   let mcpFile: string | null = null;
   let mcpJson: string | null = null;
-  let mcpCommand: string | null = null;
-  const [node, bin] = hubCommandParts();
   if (opts.scope === 'project') {
-    mcpFile = path.join(opts.repo, '.mcp.json');
-    const mcp = await readJson(mcpFile);
-    const servers = { ...((mcp.mcpServers as Record<string, unknown>) ?? {}), varvar: { command: node, args: [bin, 'mcp'] } };
-    mcpJson = JSON.stringify({ ...mcp, mcpServers: servers }, null, 2) + '\n';
-  } else {
-    mcpCommand = `claude mcp add --scope user varvar -- ${shellQuote(node)} ${shellQuote(bin)} mcp`;
+    const file = path.join(opts.repo, '.mcp.json');
+    const mcp = await readJson(file);
+    const servers = mcp.mcpServers as Record<string, unknown> | undefined;
+    if (servers && 'varvar' in servers) {
+      const { varvar: _old, ...rest } = servers;
+      mcpFile = file;
+      mcpJson = JSON.stringify({ ...mcp, mcpServers: rest }, null, 2) + '\n';
+    }
   }
 
-  let mcpRegistered: McpRegistration | null = null;
+  let mcpRemoved: McpRemoval | null = null;
   if (opts.write) {
     await fs.mkdir(path.dirname(settingsFile), { recursive: true });
     await fs.writeFile(settingsFile, settingsJson);
     if (mcpFile && mcpJson) await fs.writeFile(mcpFile, mcpJson);
-    if (opts.scope === 'user') mcpRegistered = await registerClaudeMcp({ claude: opts.claude, parts: [node, bin] });
+    if (opts.scope === 'user') mcpRemoved = await removeClaudeMcp({ claude: opts.claude });
   }
-  return { settingsFile, settingsJson, mcpFile, mcpJson, mcpCommand, mcpRegistered, written: opts.write };
+  return { settingsFile, settingsJson, mcpFile, mcpJson, mcpRemoved, written: opts.write };
 }

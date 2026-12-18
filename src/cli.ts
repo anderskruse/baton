@@ -3,7 +3,6 @@
 import { existsSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { relativeTime } from './shared/dates.js';
 import { cachePath, loadConfig, type HubConfig } from './node/config.js';
 import { openCache } from './node/cache.js';
@@ -17,12 +16,14 @@ const HELP = `varvar ${VERSION}
 
 Usage:
   varvar [serve] [--port N] [--no-open]   Start the local web app (http://localhost:4319)
-  varvar mcp [--repo PATH]                Run the MCP server over stdio (default project: repo in cwd)
   varvar list                             Print the overview in the terminal
+  varvar search QUERY [--repo PATH]       Search commits, handoffs, decisions and tasks in every repo (or one)
+  varvar note TEXT [--kind K] [--agent NAME] [--repo PATH]
+                                          Add an idea, question, risk or note to the brainstorm Inbox
   varvar init [PATH]                      Create .project/, AGENTS.md, the CLAUDE.md pointer and the varvar skill
   varvar handoff draft [PATH]             Draft an "auto, unreviewed" handoff from recent commits
   varvar setup claude [--scope user|project] [--write]
-                                          Add the handoff hooks to Claude Code and register the MCP server
+                                          Add the handoff hooks to Claude Code (and remove an old varvar MCP server)
   varvar setup git [PATH] [--remove]      Install the git hooks that put handoffs and decisions in commits
   varvar hook <session-start|pre-tool-use|stop|session-end>
                                           Claude Code hook entry points (reads JSON on stdin)
@@ -94,17 +95,26 @@ async function main(argv: string[]): Promise<void> {
     return;
   }
 
-  if (cmd === 'mcp') {
-    const { values } = parseArgs({ args: rest, options: { repo: { type: 'string' }, agent: { type: 'string' } } });
-    const { createMcpServer } = await import('./mcp/server.js');
-    const cfg = loadConfig({ create: false });
-    const hub = makeHub(cfg);
-    const server = createMcpServer(hub, {
-      cwd: path.resolve(values.repo ?? process.cwd()),
-      agentName: values.agent ?? process.env.HUB_AGENT,
-      version: VERSION,
+  if (cmd === 'search') {
+    const { values, positionals } = parseArgs({ args: rest, allowPositionals: true, options: { repo: { type: 'string' } } });
+    const { searchProjects } = await import('./node/agentCommands.js');
+    const hub = makeHub(loadConfig({ create: false }));
+    try {
+      console.log(await searchProjects(hub, positionals.join(' '), values.repo ? await repoArg(values.repo) : undefined));
+    } finally {
+      hub.cache.close();
+    }
+    return;
+  }
+
+  if (cmd === 'note') {
+    const { values, positionals } = parseArgs({
+      args: rest,
+      allowPositionals: true,
+      options: { kind: { type: 'string' }, agent: { type: 'string' }, repo: { type: 'string' } },
     });
-    await server.connect(new StdioServerTransport());
+    const { addInboxNote } = await import('./node/agentCommands.js');
+    console.log(await addInboxNote(await repoArg(values.repo), { text: positionals.join(' '), kind: values.kind, agent: values.agent }));
     return;
   }
 
@@ -192,14 +202,10 @@ async function main(argv: string[]): Promise<void> {
     const repo = scope === 'project' ? await repoArg(values.repo) : process.cwd();
     const res = await setupClaude({ scope, repo, write: !!values.write });
     console.log(`${res.written ? 'Wrote' : 'Would write'} ${res.settingsFile}:\n${res.settingsJson}`);
-    if (res.mcpFile) console.log(`${res.written ? 'Wrote' : 'Would write'} ${res.mcpFile}:\n${res.mcpJson}`);
-    const reg = res.mcpRegistered;
-    if (reg?.status === 'added' || reg?.status === 'updated') console.log(`MCP server ${reg.status} for all repos (claude mcp, user scope).`);
-    else if (reg?.status === 'unchanged') console.log('MCP server already registered for all repos.');
-    else if (res.mcpCommand) {
-      if (reg && 'error' in reg) console.log(`Could not register the MCP server (${reg.error}).`);
-      console.log(`${res.written ? 'Register it yourself' : 'With --write this also registers the MCP server for all repos'}:\n  ${res.mcpCommand}\n`);
-    }
+    if (res.mcpFile) console.log(`${res.written ? 'Removed' : 'Would remove'} the varvar MCP server from ${res.mcpFile}.`);
+    const rm = res.mcpRemoved;
+    if (rm?.status === 'removed') console.log('Removed the old varvar MCP server registration (claude mcp, user scope).');
+    else if (rm && 'error' in rm) console.log(`Could not check for an old varvar MCP server (${rm.error}). If one is registered, remove it: claude mcp remove varvar --scope user`);
     if (!res.written) console.log('Nothing written. Re-run with --write to apply.');
     return;
   }

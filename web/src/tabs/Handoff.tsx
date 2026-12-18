@@ -72,8 +72,8 @@ export function HandoffTab({ detail, reload, item }: TabProps) {
           !writing && (
             <Empty title="No handoff yet">
               <p>
-                Agents write one with the <code>write_handoff</code> MCP tool at the end of a session. You can write one here, or
-                draft one from recent commits.
+                Agents write one at the end of a session, as the varvar skill describes. You can write one here, or draft one
+                from recent commits.
               </p>
             </Empty>
           )

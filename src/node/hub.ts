@@ -1,5 +1,5 @@
 // The hub's view of all repos: discovery, summaries, details and history.
-// Shared by the web server (with a watcher) and the MCP server (without).
+// Shared by the web server (with a watcher) and the CLI (without).
 import { EventEmitter } from 'node:events';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
@@ -188,7 +188,7 @@ export class Hub extends EventEmitter<{ event: [HubEvent] }> {
 
   async mustResolve(ref: string): Promise<RepoRef> {
     const r = await this.resolve(ref);
-    if (!r) throw new NotFound(`Unknown project "${ref}". Use list_projects to see project ids.`);
+    if (!r) throw new NotFound(`Unknown project "${ref}". Run varvar list to see project ids.`);
     return r;
   }
 

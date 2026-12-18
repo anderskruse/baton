@@ -23,6 +23,7 @@ import { exists, readText } from '../node/fsutil.js';
 import { git, headSha, repoRoot, status } from '../node/git.js';
 import { AGENT_WRITABLE, UI_WRITABLE, draftAutoHandoff, refreshAgentFiles } from '../node/writes.js';
 import { installGitHooks } from './git.js';
+import { hubCommand } from './setup.js';
 
 export interface HookInput {
   session_id?: string;
@@ -125,11 +126,15 @@ async function newRecord(sessionId: string, repo: string): Promise<SessionRecord
   return rec;
 }
 
+/** The varvar command for `varvar note` and `varvar search`; works even when varvar isn't on PATH. */
+function cliHint(): string {
+  return `varvar CLI (brainstorm notes, search across repos): ${hubCommand()}`;
+}
+
 async function latestHandoffContext(repo: string): Promise<string> {
   const files = sortHandoffFiles(await fs.readdir(path.join(repo, HANDOFF_DIR)).catch(() => [] as string[]));
   if (!files[0]) {
-    return 'varvar: this repo has no handoff yet. Call get_status for its state, and write_handoff before you finish ' +
-      '(without the MCP tools, use the varvar skill).';
+    return `varvar: this repo has no handoff yet. Before you finish, write one in .project/handoffs/ as the varvar skill describes.\n${cliHint()}`;
   }
   const text = (await readText(path.join(repo, HANDOFF_DIR, files[0]))) ?? '';
   const h = parseHandoff(files[0], text);
@@ -138,8 +143,9 @@ async function latestHandoffContext(repo: string): Promise<string> {
   return [
     `varvar: latest handoff ${h.file} by ${h.agent}, ${h.date}${auto}.`,
     next.length ? `Next: ${next.map((n) => truncate(n, 160)).join(' | ')}` : nextStepFromHandoff(h) ?? '',
-    'Call get_handoff for the full handoff. Before you commit or finish, call write_handoff and log_decision for lasting choices; ' +
-      'they go into the commit message automatically (without the MCP tools, use the varvar skill).',
+    'Read the full handoff in .project/handoffs/. Before you commit or finish, write a new handoff and log decisions for lasting choices ' +
+      'as the varvar skill describes; the git hooks put them into the commit message.',
+    cliHint(),
   ]
     .filter(Boolean)
     .join('\n');
@@ -180,9 +186,8 @@ export async function onStop(input: HookInput): Promise<string> {
     decision: 'block',
     reason:
       'varvar: this session changed the repo but no handoff has been written since it started. ' +
-      'Call the write_handoff tool (varvar MCP server) with done, next, open_questions and gotchas, ' +
-      'and log_decision for any lasting choice made this session, then finish. ' +
-      'Without the MCP tools, write the handoff file as the varvar skill (.claude/skills/varvar/SKILL.md) describes. ' +
+      'Write a handoff file (done, next, open questions, gotchas) and a decision file for any lasting choice made this session, ' +
+      'as the varvar skill (.claude/skills/varvar/SKILL.md) describes, then finish. ' +
       'If the work is not finished, say so in the handoff.',
   });
 }
@@ -221,10 +226,9 @@ export async function onPreToolUse(input: HookInput): Promise<string> {
       permissionDecision: 'deny',
       permissionDecisionReason:
         'varvar: write the handoff before committing, so it goes into this commit. ' +
-        'Call write_handoff (done, next, open_questions, gotchas) and log_decision for each lasting choice made this session, ' +
-        'then run the same git commit again. The varvar git hook adds the handoff and decisions to the commit message ' +
-        'and stages them; do not paste them into the message yourself. ' +
-        'Without the MCP tools, write the files as the varvar skill (.claude/skills/varvar/SKILL.md) describes.',
+        'Write a handoff file (done, next, open questions, gotchas) and a decision file for each lasting choice made this session, ' +
+        'as the varvar skill (.claude/skills/varvar/SKILL.md) describes, then run the same git commit again. ' +
+        'The varvar git hook adds the handoff and decisions to the commit message and stages them; do not paste them into the message yourself.',
     },
   });
 }

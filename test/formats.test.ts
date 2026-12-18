@@ -133,7 +133,8 @@ describe('varvar skill', () => {
   it('has front matter Claude Code can load', () => {
     const { data } = parseFrontMatter<Record<string, unknown>>(SKILL_MD);
     expect(data.name).toBe('varvar');
-    expect(String(data.description)).toMatch(/write_handoff/);
+    expect(String(data.description)).toMatch(/handoff/);
+    expect(SKILL_MD).not.toMatch(/MCP|write_handoff/);
   });
 
   it('shows a handoff the parser reads', () => {

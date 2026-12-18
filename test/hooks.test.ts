@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { gitHookScript, installGitHooks, removeGitHooks } from '../src/hooks/git.js';
 import { isGitCommit } from '../src/hooks/claude.js';
-import { hubHooks, mergeHooks, registerClaudeMcp, setupClaude } from '../src/hooks/setup.js';
+import { hubHooks, mergeHooks, removeClaudeMcp, setupClaude } from '../src/hooks/setup.js';
 import { makeRepo, sh, tmp, write } from './helpers.js';
 
 let root: string;
@@ -39,6 +39,7 @@ describe('Claude Code hooks', () => {
     const start = JSON.parse(await runHook('session-start', input('SessionStart', repo, { source: 'startup' })));
     expect(start.hookSpecificOutput.hookEventName).toBe('SessionStart');
     expect(start.hookSpecificOutput.additionalContext).toContain('no handoff yet');
+    expect(start.hookSpecificOutput.additionalContext).toMatch(/varvar CLI .*varvar\.js/);
 
     // A question-and-answer turn: nothing changed, so stopping is fine.
     expect(await runHook('stop', input('Stop', repo))).toBe('');
@@ -49,7 +50,8 @@ describe('Claude Code hooks', () => {
     write(repo, 'feature.ts', 'export const x = 1;\n');
     const blocked = JSON.parse(await runHook('stop', input('Stop', repo)));
     expect(blocked.decision).toBe('block');
-    expect(blocked.reason).toContain('write_handoff');
+    expect(blocked.reason).toContain('varvar skill');
+    expect(blocked.reason).not.toContain('write_handoff');
 
     // Already continuing because of this hook: never block twice in a row.
     expect(await runHook('stop', input('Stop', repo, { stop_hook_active: true }))).toBe('');
@@ -126,7 +128,7 @@ describe('handoff before commit (PreToolUse)', () => {
     expect(await pre('git status')).toBe('');
     const denied = JSON.parse(await pre('git commit -am "work"'));
     expect(denied.hookSpecificOutput).toMatchObject({ hookEventName: 'PreToolUse', permissionDecision: 'deny' });
-    expect(denied.hookSpecificOutput.permissionDecisionReason).toContain('write_handoff');
+    expect(denied.hookSpecificOutput.permissionDecisionReason).toContain('handoff file');
     // The agent retries without a handoff: let it through rather than loop.
     expect(await pre('git commit -am "work"')).toBe('');
     // Unknown session (hooks installed mid-session): never block.
@@ -285,31 +287,32 @@ esac
     return { bin, calls: async () => (await fs.readFile(path.join(dir, 'calls.log'), 'utf8')).trim().split('\n') };
   }
 
-  it('registers the MCP server once and re-points a stale entry', async () => {
+  it('removes an old varvar MCP server registration', async () => {
     const fake = await fakeClaude(path.join(root, 'fake-claude'));
-    const parts = ['/usr/bin/node', '/opt/varvar/bin/varvar.js'];
-    expect(await registerClaudeMcp({ claude: fake.bin, parts })).toEqual({ status: 'added' });
-    expect(await registerClaudeMcp({ claude: fake.bin, parts })).toEqual({ status: 'unchanged' });
-    expect(await registerClaudeMcp({ claude: fake.bin, parts: ['/usr/bin/node', '/new/varvar/bin/varvar.js'] })).toEqual({ status: 'updated' });
-    expect(await fake.calls()).toEqual([
-      'mcp get varvar',
-      'mcp add --scope user varvar -- /usr/bin/node /opt/varvar/bin/varvar.js mcp',
-      'mcp get varvar',
-      'mcp get varvar',
-      'mcp remove varvar --scope user',
-      'mcp add --scope user varvar -- /usr/bin/node /new/varvar/bin/varvar.js mcp',
-    ]);
-    expect(await registerClaudeMcp({ claude: path.join(root, 'no-such-claude') })).toMatchObject({ status: 'no-claude' });
+    await fs.writeFile(path.join(root, 'fake-claude/varvar.txt'), 'Args: /usr/bin/node /opt/varvar/bin/varvar.js mcp\n');
+    expect(await removeClaudeMcp({ claude: fake.bin })).toEqual({ status: 'removed' });
+    expect(await removeClaudeMcp({ claude: fake.bin })).toEqual({ status: 'absent' });
+    expect(await fake.calls()).toEqual(['mcp get varvar', 'mcp remove varvar --scope user', 'mcp get varvar']);
+    expect(await removeClaudeMcp({ claude: path.join(root, 'no-such-claude') })).toMatchObject({ status: 'no-claude' });
   });
 
-  it('only registers on --write, at user scope', async () => {
+  it('only touches Claude Code on --write, at user scope', async () => {
     const fake = await fakeClaude(path.join(root, 'fake-claude-2'));
     const home = path.join(root, 'fake-home');
     const dry = await setupClaude({ scope: 'user', repo: root, write: false, home, claude: fake.bin });
-    expect(dry.mcpRegistered).toBeNull();
+    expect(dry.mcpRemoved).toBeNull();
     await expect(fs.access(path.join(root, 'fake-claude-2/calls.log'))).rejects.toThrow();
     const res = await setupClaude({ scope: 'user', repo: root, write: true, home, claude: fake.bin });
-    expect(res.mcpRegistered).toEqual({ status: 'added' });
+    expect(res.mcpRemoved).toEqual({ status: 'absent' });
     expect(JSON.parse(await fs.readFile(path.join(home, '.claude/settings.json'), 'utf8')).hooks.PreToolUse).toHaveLength(1);
+  });
+
+  it('drops varvar from a project .mcp.json and keeps other servers', async () => {
+    const repo = makeRepo(root, 'setup-project');
+    write(repo, '.mcp.json', JSON.stringify({ mcpServers: { varvar: { command: 'node', args: ['varvar.js', 'mcp'] }, other: { command: 'x' } } }));
+    const res = await setupClaude({ scope: 'project', repo, write: true });
+    expect(res.mcpFile).toBe(path.join(repo, '.mcp.json'));
+    expect(JSON.parse(await fs.readFile(path.join(repo, '.mcp.json'), 'utf8'))).toEqual({ mcpServers: { other: { command: 'x' } } });
+    expect((await setupClaude({ scope: 'project', repo, write: false })).mcpFile).toBeNull();
   });
 });
