@@ -121,7 +121,7 @@ export function fsReader(repo: string): RepoReader {
 }
 
 /**
- * Cross-process lock (hub server and MCP server may write the same file).
+ * Cross-process lock (the hub server, hooks and CLI commands may write the same file).
  * Uses an atomic mkdir in the OS temp dir; stale locks expire.
  */
 export async function withLock<T>(key: string, fn: () => Promise<T>, opts: { timeoutMs?: number; staleMs?: number } = {}): Promise<T> {

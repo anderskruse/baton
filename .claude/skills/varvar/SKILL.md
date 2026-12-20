@@ -1,11 +1,11 @@
 ---
 name: varvar
-description: Read and write this repo's varvar project notes (handoffs, decisions, tasks) as plain files. Use at the start and end of a session when the varvar MCP tools (get_status, get_handoff, write_handoff, log_decision, add_task) are not available.
+description: Read and write this repo's varvar project notes (handoffs, decisions, tasks, brainstorm ideas). Use at the start of a session to read the latest handoff, and before you commit or finish to write a new handoff and log lasting decisions.
 ---
 
-# varvar notes without the MCP server
+# varvar project notes
 
-The varvar MCP tools are a convenience; everything they do is files in this repo. When the tools are missing, do the same by hand.
+varvar keeps a repo's notes as plain files: handoffs and decisions in `.project/`, tasks in `backlog/`. Git is the history, and the varvar web app shows them for all repos.
 
 Only write under `.project/` and `backlog/`. Never commit, push or merge unless the user asks. When you do commit, write the handoff (and any decisions) first: the varvar git hooks, when installed, add `.project/` and `backlog/` changes to the commit and the handoff and decisions to its message. Without the hooks, `git add .project backlog` with your commit.
 
@@ -13,7 +13,7 @@ Only write under `.project/` and `backlog/`. Never commit, push or merge unless 
 
 1. Read `.project/project.yaml` (name, summary, status, next_step).
 2. Read the newest handoff: `ls .project/handoffs/*.md | tail -1` (file names sort by time).
-3. See what happened since: `git log --oneline <commit from the handoff>..HEAD`.
+3. See what happened since: `git log --oneline <commit from the handoff>..HEAD` and `git status --short`.
 4. Optional: `ls .project/decisions/` for lasting choices, `npx backlog.md task list --plain` for open tasks.
 
 ## Before you commit or finish: write a handoff
@@ -81,4 +81,13 @@ What becomes easier or harder.
 npx backlog.md task create "Title" -d "What and why" --plain
 ```
 
-Ideas that aren't tasks yet go in the handoff's Open questions.
+Change one with `npx backlog.md task edit <id> -s "In Progress" --plain` (or `-s Done`, `--append-notes "…"`).
+
+## Ideas and other repos: the varvar CLI
+
+```sh
+varvar note "Try worktrees for parallel agents" --kind idea --agent claude-code
+varvar search "live updates"
+```
+
+`varvar note` puts an idea, question, risk or note (`--kind`) in the brainstorm Inbox, where the user places or discards it; don't edit `.project/brainstorm.json` by hand. `varvar search` finds commits, handoffs, decisions and tasks in all the user's repos (`--repo PATH` for one), so you can reuse what worked elsewhere; `varvar list` shows every repo's state. If `varvar` isn't on PATH, the varvar message at session start gives the full command. Without varvar installed, put ideas in the handoff's Open questions.

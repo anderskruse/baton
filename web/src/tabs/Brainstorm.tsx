@@ -395,7 +395,7 @@ function Canvas({ detail, reload }: TabProps) {
               <h3>
                 Inbox <span className="count">{inbox.length}</span>
               </h3>
-              {!inbox.length && <p className="muted small">Notes from agents (add_brainstorm_note) land here.</p>}
+              {!inbox.length && <p className="muted small">Notes from agents (<code>varvar note</code>) land here.</p>}
               {inbox.map((n) => (
                 <div key={n.id} className={`inbox-item bn-${n.kind}`}>
                   <div className="bn-kind">{KIND_LABEL[n.kind]}</div>

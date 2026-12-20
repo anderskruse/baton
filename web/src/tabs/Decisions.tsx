@@ -54,8 +54,8 @@ export function DecisionsTab({ detail, reload, item }: TabProps) {
       {!detail.decisions.length && !adding && (
         <Empty title="No decisions yet">
           <p>
-            Lasting choices go here as numbered ADRs in <code>.project/decisions/</code>. Agents add them with{' '}
-            <code>log_decision</code>.
+            Lasting choices go here as numbered ADRs in <code>.project/decisions/</code>. Agents add them as the varvar skill
+            describes.
           </p>
         </Empty>
       )}

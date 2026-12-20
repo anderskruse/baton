@@ -1,7 +1,7 @@
 {
   "name": "varvar",
   "version": "0.1.0",
-  "description": "varvar: all my git repos in one place, with the same view for coding agents over MCP.",
+  "description": "varvar: all my git repos in one place, with handoffs, decisions and tasks that coding agents keep as plain files.",
   "type": "module",
   "private": true,
   "bin": {
@@ -25,7 +25,6 @@
   },
   "dependencies": {
     "@hono/node-server": "^2.1.5",
-    "@modelcontextprotocol/sdk": "^1.32.2",
     "better-sqlite3": "^13.0.3",
     "chokidar": "^6.0.0",
     "hono": "^4.13.16",

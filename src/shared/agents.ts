@@ -5,10 +5,10 @@ export const AGENTS_MD = 'AGENTS.md';
 export const CLAUDE_MD = 'CLAUDE.md';
 
 export const HUB_SNIPPET = `## varvar
-- At the start, call get_status and get_handoff for this repo.
-- Before you commit or finish, call write_handoff (done, next, open questions, gotchas) and record lasting choices with log_decision, not only in chat. The varvar git hooks put the handoff and decisions into the commit.
-- Put new ideas in add_brainstorm_note and work items in add_task.
-- Without these tools (no varvar MCP server), follow the varvar skill in .claude/skills/varvar/SKILL.md: it does the same with plain files.
+- At the start, read the newest handoff in .project/handoffs/ and what changed since its commit.
+- Before you commit or finish, write a new handoff (done, next, open questions, gotchas) and record lasting choices as decisions in .project/decisions/, not only in chat. The varvar git hooks put both into the commit.
+- Work items go in backlog/ (npx backlog.md task create), new ideas in the brainstorm Inbox (varvar note).
+- The varvar skill in .claude/skills/varvar/SKILL.md has the file formats and commands.
 `;
 
 export const CLAUDE_POINTER = `# CLAUDE.md

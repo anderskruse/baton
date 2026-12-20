@@ -1,4 +1,4 @@
-// Types shared by the hub server, the MCP server and the web UI.
+// Types shared by the hub server, the CLI and the web UI.
 // Everything in src/shared must stay browser-safe: no Node imports.
 
 export type ProjectStatus = 'active' | 'paused' | 'archived';
