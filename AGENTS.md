@@ -4,7 +4,7 @@ A local web app and MCP server that show every git repo's state in one place. Th
 
 ## Working here
 - Node 20.19+ and TypeScript, ES modules. `npm install`, then `npm test`, `npm run typecheck`, `npm run build`.
-- `npm run dev` runs the hub API (tsx watch, :4319) and the Vite dev server together.
+- `npm run dev` runs the hub API (tsx watch, :4319, or the next free port if a `varvar` hub already holds it) and the Vite dev server together.
 - `src/shared/` must stay browser-safe (no Node imports): the web UI and a future GitHub mode parse files with it.
 - All file formats live in `src/shared/` (handoff, decision, backlog, brainstorm, projectMeta). Change a format there and add a test in `test/formats.test.ts`. The varvar skill (`src/shared/skill.ts`) teaches agents the handoff and decision formats by example; update it too.
 - Every write goes through `src/node/writes.ts`, which enforces the allowed folders. Agents (MCP) may only write `.project/` and `backlog/`.

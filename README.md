@@ -165,7 +165,7 @@ Settings live in `~/.varvar/config.yaml` (`roots`, `repos`, `ignore`, `max_depth
 ## Development
 
 ```sh
-npm run dev         # varvar API with reload on :4319 + Vite dev server with HMR (open the Vite URL)
+npm run dev         # varvar API with reload on :4319 (next free port if taken) + Vite dev server with HMR (open the Vite URL)
 npm test            # vitest: formats, git signals, writes, MCP, hooks, HTTP API
 npm run typecheck
 npm run build       # dist/server (tsc) + dist/web (vite)
