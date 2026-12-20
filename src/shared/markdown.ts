@@ -91,13 +91,25 @@ export function toBullets(input: string | string[] | undefined | null): string {
     .join('\n');
 }
 
-/** Collapse Markdown to a single plain line, for summaries. */
+/**
+ * Collapse Markdown to a single plain line, for summaries. Removes only the
+ * markup (headings, quotes, bullets, emphasis, links, backticks): `log_decision`
+ * and `#` inside code spans, and snake_case or C# in prose, stay as written.
+ */
 export function oneLine(text: string, max = 160): string {
+  const code: string[] = [];
   const flat = text
     .replace(/```[\s\S]*?```/g, ' ')
+    // Code spans keep their content verbatim; park them while the markup goes.
+    .replace(/(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)/g, (_, _ticks: string, inner: string) => `\u0000${code.push(inner.trim()) - 1}\u0000`)
+    .replace(/^[ \t]*#{1,6}[ \t]+/gm, '')
+    .replace(/^[ \t]*(?:>[ \t]?)+/gm, '')
     .replace(/^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/gm, '')
-    .replace(/[#>*_`]/g, '')
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/!?\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/(\*\*|__)(?=\S)([\s\S]*?\S)\1/g, '$2')
+    .replace(/(^|[^\w*])\*([^*]*?[^\s*])\*(?![\w*])/g, (_, pre: string, inner: string) => (/^\s/.test(inner) ? _ : pre + inner))
+    .replace(/(^|[^\w])_([^_]*?[^\s_])_(?!\w)/g, (_, pre: string, inner: string) => (/^\s/.test(inner) ? _ : pre + inner))
+    .replace(/\u0000(\d+)\u0000/g, (_, i: string) => code[Number(i)])
     .replace(/\s+/g, ' ')
     .trim();
   return truncate(flat, max);

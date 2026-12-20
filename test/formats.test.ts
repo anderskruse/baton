@@ -16,7 +16,7 @@ import { addNote, brainstormOutline, mergeBrainstorm, parseBrainstorm, serialize
 import { decisionFileName, nextDecisionNumber, parseDecision, serializeDecision } from '../src/shared/decision.js';
 import { parseFrontMatter, patchFrontMatter } from '../src/shared/frontmatter.js';
 import { handoffFileName, nextStepFromHandoff, parseHandoff, refFromFileName, serializeHandoff, sortHandoffFiles } from '../src/shared/handoff.js';
-import { listItems, toBullets } from '../src/shared/markdown.js';
+import { firstSentence, listItems, oneLine, toBullets } from '../src/shared/markdown.js';
 import { assignIds } from '../src/shared/project.js';
 import { parseProjectMeta, patchProjectMeta } from '../src/shared/projectMeta.js';
 import { HUB_SNIPPET, addClaudePointer, addHubSnippet, claudePointsToAgents, hasHubSnippet, hubSnippetOutdated, refreshHubSnippet } from '../src/shared/agents.js';
@@ -370,6 +370,16 @@ describe('small helpers', () => {
     expect(ids.get('/a/code/web')).toBe('web');
     expect(ids.get('/a/code/api')).toBe('code--api');
     expect(ids.get('/b/work/api')).toBe('work--api');
+  });
+
+  it('flattens Markdown without eating code, identifiers or symbols', () => {
+    // Regression: summaries in commit messages read "logdecision" and "the next or heading".
+    expect(firstSentence('`log_decision` writes status "accepted" by default. More.')).toBe('log_decision writes status "accepted" by default.');
+    expect(oneLine('up to the next `#` or `##` heading')).toBe('up to the next # or ## heading');
+    expect(oneLine('Use log_decision and snake_case in C# code, 2 * 3 * 4.')).toBe('Use log_decision and snake_case in C# code, 2 * 3 * 4.');
+    expect(oneLine('## Title\n> quoted **bold**, *it*, _em_ and __strong__\n- item [link](http://x)')).toBe('Title quoted bold, it, em and strong item link');
+    expect(oneLine('Run ``a ` tick`` now\n```\ncode block\n```')).toBe('Run a ` tick now');
+    expect(parseDecision('0008-x.md', '# X\n\n## Decision\n\n`log_decision` defaults to accepted.\n').summary).toBe('log_decision defaults to accepted.');
   });
 
   it('checks agent files', () => {
