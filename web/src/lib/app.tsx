@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { DataSource } from '@shared/datasource';
-import type { HubEvent } from '@shared/types';
+import type { HubEvent, ProjectSummary } from '@shared/types';
 
 const SourceContext = createContext<DataSource | null>(null);
 
@@ -20,6 +20,35 @@ export function useHubEvents(cb: (e: HubEvent) => void): void {
   const ref = useRef(cb);
   ref.current = cb;
   useEffect(() => source.subscribe?.((e) => ref.current(e)), [source]);
+}
+
+// ---------- project list (shared by the sidebar, overview and command palette) ----------
+
+interface ProjectsState {
+  data: ProjectSummary[] | null;
+  error: string | null;
+  loading: boolean;
+  scanning: boolean;
+  reload: () => Promise<void>;
+}
+const ProjectsContext = createContext<ProjectsState | null>(null);
+
+export function ProjectsProvider({ children }: { children: ReactNode }) {
+  const source = useSource();
+  const { data, error, loading, reload } = useLoader(() => source.listProjects(), [source]);
+  const [scanning, setScanning] = useState(false);
+  const reloadSoon = useDebounced(() => void reload(), 250);
+  useHubEvents((e) => {
+    if (e.type === 'scan') setScanning(e.state === 'started');
+    else reloadSoon();
+  });
+  return <ProjectsContext.Provider value={{ data, error, loading, scanning, reload }}>{children}</ProjectsContext.Provider>;
+}
+
+export function useProjects(): ProjectsState {
+  const p = useContext(ProjectsContext);
+  if (!p) throw new Error('No projects provider');
+  return p;
 }
 
 // ---------- toasts ----------
@@ -116,9 +145,12 @@ export function useDebounced<A extends unknown[]>(fn: (...a: A) => void, ms: num
   const ref = useRef(fn);
   ref.current = fn;
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => {
-    if (timer.current) clearTimeout(timer.current);
-  }, []);
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current);
+    },
+    [],
+  );
   return useCallback(
     (...a: A) => {
       if (timer.current) clearTimeout(timer.current);
@@ -126,4 +158,15 @@ export function useDebounced<A extends unknown[]>(fn: (...a: A) => void, ms: num
     },
     [ms],
   );
+}
+
+// ---------- shell (sidebar and command palette) ----------
+
+export const ShellContext = createContext<{ openPalette: () => void; toggleSidebar: () => void }>({
+  openPalette: () => {},
+  toggleSidebar: () => {},
+});
+
+export function useShell() {
+  return useContext(ShellContext);
 }

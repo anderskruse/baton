@@ -1,8 +1,10 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { PROJECT_STATUSES, type ProjectDetail, type ProjectStatus } from '@shared/types';
 import { useAction, useDebounced, useHubEvents, useLoader, useSource, useToast } from '../lib/app';
 import { href } from '../lib/router';
-import { Badge, Empty, GitSignals, RelTime, Spinner, StatusBadge } from '../components/ui';
+import { Badge, Empty, GitSignals, PageHeader, ProjectDot, RelTime, Spinner, StatusBadge } from '../components/ui';
+import { CodeIcon } from '../components/icons';
+import { PROJECT_TABS as TABS } from '../lib/tabs';
 import { HandoffTab } from '../tabs/Handoff';
 import { AgentsTab } from '../tabs/Agents';
 import { TasksTab } from '../tabs/Tasks';
@@ -16,15 +18,6 @@ export interface TabProps {
   item: string | null;
 }
 
-const TABS: { id: string; label: string; count?: (d: ProjectDetail) => number | null }[] = [
-  { id: 'handoff', label: 'Handoff', count: (d) => d.handoffs.length || null },
-  { id: 'agents', label: 'Agent instructions' },
-  { id: 'tasks', label: 'Tasks', count: (d) => d.summary.openTasks },
-  { id: 'decisions', label: 'Decisions', count: (d) => d.decisions.length || null },
-  { id: 'brainstorm', label: 'Brainstorm', count: (d) => d.brainstorm?.nodes.filter((n) => n.inbox).length || null },
-  { id: 'history', label: 'History' },
-];
-
 export function ProjectPage({ id, tab, item }: { id: string; tab: string; item: string | null }) {
   const source = useSource();
   const { data, error, reload } = useLoader(() => source.getProject(id), [source, id]);
@@ -35,56 +28,79 @@ export function ProjectPage({ id, tab, item }: { id: string; tab: string; item: 
 
   if (error && !data) {
     return (
-      <div className="page">
-        <a href="#/" className="back">
-          ← All projects
-        </a>
-        <div className="alert alert-error">{error}</div>
-      </div>
+      <>
+        <PageHeader>
+          <Crumb name={id} />
+        </PageHeader>
+        <div className="page">
+          <div className="alert alert-error">{error}</div>
+        </div>
+      </>
     );
   }
-  if (!data) return <Spinner />;
+  if (!data) {
+    return (
+      <>
+        <PageHeader>
+          <Crumb name={id} />
+        </PageHeader>
+        <Spinner />
+      </>
+    );
+  }
 
   const current = TABS.some((t) => t.id === tab) ? tab : 'handoff';
   const props: TabProps = { detail: data, reload, item };
   return (
-    <div className="page project">
-      <a href="#/" className="back">
-        ← All projects
-      </a>
+    <>
       <ProjectHeader detail={data} reload={reload} />
-      {!data.summary.initialised ? (
-        <Uninitialised detail={data} reload={reload} />
-      ) : (
-        <>
-          <nav className="tabs" role="tablist">
-            {TABS.map((t) => {
-              const n = t.count?.(data);
-              return (
-                <a
-                  key={t.id}
-                  role="tab"
-                  aria-selected={current === t.id}
-                  className={current === t.id ? 'tab on' : 'tab'}
-                  href={href({ page: 'project', id, tab: t.id, item: null })}
-                >
-                  {t.label}
-                  {n ? <span className="count">{n}</span> : null}
-                </a>
-              );
-            })}
-          </nav>
-          <section className="tab-body">
-            {current === 'handoff' && <HandoffTab {...props} />}
-            {current === 'agents' && <AgentsTab {...props} />}
-            {current === 'tasks' && <TasksTab {...props} />}
-            {current === 'decisions' && <DecisionsTab {...props} />}
-            {current === 'brainstorm' && <BrainstormTab {...props} />}
-            {current === 'history' && <HistoryTab {...props} />}
-          </section>
-        </>
-      )}
-    </div>
+      <div className="page project">
+        {!data.summary.initialised ? (
+          <Uninitialised detail={data} reload={reload} />
+        ) : (
+          <>
+            <nav className="tabs" role="tablist">
+              {TABS.map((t) => {
+                const n = t.count?.(data);
+                return (
+                  <a
+                    key={t.id}
+                    role="tab"
+                    aria-selected={current === t.id}
+                    className={current === t.id ? 'tab on' : 'tab'}
+                    href={href({ page: 'project', id, tab: t.id, item: null })}
+                  >
+                    {t.label}
+                    {n ? <span className="count">{n}</span> : null}
+                  </a>
+                );
+              })}
+            </nav>
+            <section className="tab-body">
+              {current === 'handoff' && <HandoffTab {...props} />}
+              {current === 'agents' && <AgentsTab {...props} />}
+              {current === 'tasks' && <TasksTab {...props} />}
+              {current === 'decisions' && <DecisionsTab {...props} />}
+              {current === 'brainstorm' && <BrainstormTab {...props} />}
+              {current === 'history' && <HistoryTab {...props} />}
+            </section>
+          </>
+        )}
+      </div>
+    </>
+  );
+}
+
+function Crumb({ name, children }: { name: string; children?: ReactNode }) {
+  return (
+    <nav className="crumb" aria-label="Breadcrumb">
+      <a href="#/">Projects</a>
+      <span className="crumb-sep" aria-hidden>
+        /
+      </span>
+      <span className="crumb-here">{name}</span>
+      {children}
+    </nav>
   );
 }
 
@@ -98,17 +114,18 @@ function ProjectHeader({ detail, reload }: { detail: ProjectDetail; reload: () =
   const dirty = detail.notesDirty ?? [];
 
   return (
-    <header className="project-head">
-      <div className="project-title-row">
-        <h1>{s.name}</h1>
-        <StatusBadge s={s} />
-        {s.stale && <Badge kind="stale">stale</Badge>}
-        {s.tags.map((t) => (
-          <span key={t} className="tag">
-            #{t}
-          </span>
-        ))}
+    <>
+      <PageHeader>
+        <Crumb name={s.name}>
+          <ProjectDot s={s} />
+        </Crumb>
         <div className="spacer" />
+        {s.path && (
+          <a className="btn btn-small btn-ghost" href={`vscode://file${s.path}`} title={s.path}>
+            <CodeIcon size={13} />
+            Open in editor
+          </a>
+        )}
         {w && s.initialised && (
           <button className="btn btn-small" onClick={() => setEditing((e) => !e)}>
             {editing ? 'Close' : 'Edit details'}
@@ -127,39 +144,48 @@ function ProjectHeader({ detail, reload }: { detail: ProjectDetail; reload: () =
               })
             }
           >
-            Commit project notes{dirty.length ? ` (${dirty.length})` : ''}
+            Commit notes{dirty.length ? <span className="btn-count">{dirty.length}</span> : null}
           </button>
         )}
+      </PageHeader>
+      <div className="page page-top">
+        <header className="project-head">
+          <div className="project-title-row">
+            <h1>{s.name}</h1>
+            <StatusBadge s={s} />
+            {s.stale && <Badge kind="stale">stale</Badge>}
+            {s.tags.map((t) => (
+              <span key={t} className="tag">
+                #{t}
+              </span>
+            ))}
+          </div>
+          {s.summary && !editing && <p className="project-summary">{s.summary}</p>}
+          {editing && detail.meta && w && (
+            <MetaEditor
+              detail={detail}
+              onSave={(patch) =>
+                run(async () => {
+                  await w.saveProjectMeta(s.id, patch);
+                  await reload();
+                  setEditing(false);
+                }, 'Saved project.yaml')
+              }
+            />
+          )}
+          <div className="project-signals">
+            <GitSignals s={s} />
+            {s.git.lastCommit && (
+              <span className="sig">
+                last commit <RelTime date={s.git.lastCommit.date} />{' '}
+                <code title={s.git.lastCommit.sha}>{s.git.lastCommit.short}</code>
+              </span>
+            )}
+            {s.remote && <span className="sig muted">{s.remote}</span>}
+          </div>
+        </header>
       </div>
-      {s.summary && !editing && <p className="project-summary">{s.summary}</p>}
-      {editing && detail.meta && w && (
-        <MetaEditor
-          detail={detail}
-          onSave={(patch) =>
-            run(async () => {
-              await w.saveProjectMeta(s.id, patch);
-              await reload();
-              setEditing(false);
-            }, 'Saved project.yaml')
-          }
-        />
-      )}
-      <div className="project-signals">
-        <GitSignals s={s} />
-        {s.git.lastCommit && (
-          <span className="sig">
-            last commit <RelTime date={s.git.lastCommit.date} />{' '}
-            <code title={s.git.lastCommit.sha}>{s.git.lastCommit.short}</code>
-          </span>
-        )}
-        {s.remote && <span className="sig muted">{s.remote}</span>}
-        {s.path && (
-          <a className="sig" href={`vscode://file${s.path}`} title={s.path}>
-            open in editor
-          </a>
-        )}
-      </div>
-    </header>
+    </>
   );
 }
 
@@ -205,7 +231,8 @@ function MetaEditor({ detail, onSave }: { detail: ProjectDetail; onSave: (p: Rec
         Tags <input value={tags} onChange={(e) => setTags(e.target.value)} placeholder="comma, separated" />
       </label>
       <label className="wide">
-        Next step <input value={next} onChange={(e) => setNext(e.target.value)} placeholder="Used when no handoff says what's next" />
+        Next step{' '}
+        <input value={next} onChange={(e) => setNext(e.target.value)} placeholder="Used when no handoff says what's next" />
       </label>
       <div className="actions">
         <button className="btn btn-primary" type="submit">
@@ -222,8 +249,8 @@ function Uninitialised({ detail, reload }: { detail: ProjectDetail; reload: () =
   return (
     <Empty title="This repo has no .project/ folder yet">
       <p>
-        Initialise creates <code>.project/</code> (project.yaml, handoffs, decisions, brainstorm), <code>AGENTS.md</code> with
-        the varvar rules and a <code>CLAUDE.md</code> pointer. Nothing is committed.
+        Initialise creates <code>.project/</code> (project.yaml, handoffs, decisions, brainstorm), <code>AGENTS.md</code> with the
+        varvar rules and a <code>CLAUDE.md</code> pointer. Nothing is committed.
       </p>
       {source.writer && (
         <button

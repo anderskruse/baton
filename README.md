@@ -18,6 +18,8 @@ The first run creates `~/.varvar/config.yaml` with the folders it found (`~/code
 
 **Overview** — one card per repo, sorted by last activity: last commit, branch and ahead/behind, uncommitted work, open branches and worktrees, the next step (from the newest handoff, else `project.yaml`), open tasks, a stale flag (active but no commit in `stale_days`), and how many commits landed since the last handoff. Filter by status and tag, search, sort. Updates live through a file watcher (plus a 60-second poll for working-tree edits).
 
+**Sidebar and ⌘K** — a sidebar lists every repo, most recently active first, with a dot for its state (red: scan error, amber: uncommitted or behind, blue: commits to push, green: clean, hollow: paused, archived, stale or not initialised) and how long ago it changed. ⌘K (Ctrl+K) opens a palette to jump to a project, a tab of the open project, or rescan. Light and dark follow the system setting.
+
 **Project page** — opens on the latest handoff, then:
 
 | Tab | What you can do |

@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
 import { truncate } from '@shared/markdown';
 import type { ProjectSummary } from '@shared/types';
-import { useAction, useDebounced, useHubEvents, useLoader, useSource } from '../lib/app';
+import { useAction, useProjects, useSource } from '../lib/app';
 import { href } from '../lib/router';
-import { Badge, Empty, GitSignals, RelTime, Spinner, StatusBadge } from '../components/ui';
+import { Badge, Empty, GitSignals, PageHeader, ProjectDot, RelTime, Spinner, StatusBadge } from '../components/ui';
+import { RefreshIcon, SearchIcon } from '../components/icons';
 
 type StatusFilter = 'all' | 'active' | 'paused' | 'archived' | 'uninitialised' | 'stale';
 type Sort = 'activity' | 'stale' | 'name';
@@ -23,19 +24,12 @@ const byActivity = (a: ProjectSummary, b: ProjectSummary) => (b.lastActivity ?? 
 
 export function Overview() {
   const source = useSource();
-  const { data, error, loading, reload } = useLoader(() => source.listProjects(), [source]);
+  const { data, error, loading, scanning, reload } = useProjects();
   const [query, setQuery] = useState('');
   const [status, setStatus] = usePersisted<StatusFilter>('status', 'all');
   const [tag, setTag] = usePersisted<string>('tag', '');
   const [sort, setSort] = usePersisted<Sort>('sort', 'activity');
-  const [scanning, setScanning] = useState(false);
   const [run, busy] = useAction();
-  const reloadSoon = useDebounced(() => void reload(), 250);
-
-  useHubEvents((e) => {
-    if (e.type === 'scan') setScanning(e.state === 'started');
-    else reloadSoon();
-  });
 
   const tags = useMemo(() => [...new Set((data ?? []).flatMap((p) => p.tags))].sort(), [data]);
 
@@ -74,61 +68,66 @@ export function Overview() {
   }, [data]);
 
   return (
-    <div className="page">
-      <div className="toolbar">
-        <input
-          className="search"
-          type="search"
-          placeholder="Search projects…"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          autoFocus
-        />
-        <div className="seg" role="group" aria-label="Filter by status">
-          {(Object.keys(counts) as StatusFilter[]).map((k) => (
-            <button key={k} className={status === k ? 'on' : ''} onClick={() => setStatus(k)}>
-              {k === 'uninitialised' ? 'new' : k} <span className="count">{counts[k]}</span>
-            </button>
-          ))}
-        </div>
-        {tags.length > 0 && (
-          <select value={tag} onChange={(e) => setTag(e.target.value)} aria-label="Filter by tag">
-            <option value="">All tags</option>
-            {tags.map((t) => (
-              <option key={t} value={t}>
-                #{t}
-              </option>
-            ))}
-          </select>
-        )}
-        <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Sort">
-          <option value="activity">Last activity</option>
-          <option value="stale">Stale first</option>
-          <option value="name">Name</option>
-        </select>
+    <>
+      <PageHeader>
+        <h1 className="page-title">All projects</h1>
+        {data && <span className="page-sub">{data.length} repos</span>}
+        <div className="spacer" />
+        <label className="search">
+          <SearchIcon size={14} />
+          <input type="search" placeholder="Filter projects" value={query} onChange={(e) => setQuery(e.target.value)} autoFocus />
+        </label>
         {source.rescan && (
-          <button className="btn" disabled={busy || scanning} onClick={() => run(() => source.rescan!())}>
+          <button className="btn btn-small" disabled={busy || scanning} onClick={() => run(() => source.rescan!())}>
+            <RefreshIcon size={13} className={`icon ${busy || scanning ? 'spinning' : ''}`} />
             {busy || scanning ? 'Scanning…' : 'Rescan'}
           </button>
         )}
-      </div>
+      </PageHeader>
+      <div className="page">
+        <div className="toolbar">
+          <div className="seg" role="group" aria-label="Filter by status">
+            {(Object.keys(counts) as StatusFilter[]).map((k) => (
+              <button key={k} className={status === k ? 'on' : ''} onClick={() => setStatus(k)}>
+                {k === 'uninitialised' ? 'new' : k} <span className="count">{counts[k]}</span>
+              </button>
+            ))}
+          </div>
+          <div className="spacer" />
+          {tags.length > 0 && (
+            <select value={tag} onChange={(e) => setTag(e.target.value)} aria-label="Filter by tag">
+              <option value="">All tags</option>
+              {tags.map((t) => (
+                <option key={t} value={t}>
+                  #{t}
+                </option>
+              ))}
+            </select>
+          )}
+          <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Sort">
+            <option value="activity">Last activity</option>
+            <option value="stale">Stale first</option>
+            <option value="name">Name</option>
+          </select>
+        </div>
 
-      {error && <div className="alert alert-error">{error}</div>}
-      {loading && !data && <Spinner label="Scanning repos…" />}
-      {data && !data.length && (
-        <Empty title="No repos found">
-          <p>
-            Add folders to <code>roots</code> in <code>~/.varvar/config.yaml</code>, then rescan.
-          </p>
-        </Empty>
-      )}
-      {data && data.length > 0 && !list.length && <Empty title="Nothing matches these filters" />}
-      <div className="cards">
-        {list.map((p) => (
-          <ProjectCard key={p.id} p={p} onChanged={reload} />
-        ))}
+        {error && <div className="alert alert-error">{error}</div>}
+        {loading && !data && <Spinner label="Scanning repos…" />}
+        {data && !data.length && (
+          <Empty title="No repos found">
+            <p>
+              Add folders to <code>roots</code> in <code>~/.varvar/config.yaml</code>, then rescan.
+            </p>
+          </Empty>
+        )}
+        {data && data.length > 0 && !list.length && <Empty title="Nothing matches these filters" />}
+        <div className="cards">
+          {list.map((p) => (
+            <ProjectCard key={p.id} p={p} onChanged={reload} />
+          ))}
+        </div>
       </div>
-    </div>
+    </>
   );
 }
 
@@ -141,6 +140,7 @@ function ProjectCard({ p, onChanged }: { p: ProjectSummary; onChanged: () => voi
     <article className={`card ${p.initialised ? '' : 'card-new'} ${p.stale ? 'card-stale' : ''}`}>
       <a className="card-link" href={link} aria-label={`Open ${p.name}`} />
       <header className="card-head">
+        <ProjectDot s={p} />
         <h2 className="card-title">{p.name}</h2>
         <div className="card-badges">
           {p.stale && (
@@ -156,7 +156,8 @@ function ProjectCard({ p, onChanged }: { p: ProjectSummary; onChanged: () => voi
       <div className="card-commit">
         {p.git.lastCommit ? (
           <>
-            <RelTime date={p.git.lastCommit.date} /> <span className="muted">—</span> {truncate(p.git.lastCommit.subject, 80)}
+            <span className="card-commit-subject">{truncate(p.git.lastCommit.subject, 80)}</span>
+            <RelTime date={p.git.lastCommit.date} />
           </>
         ) : (
           <span className="muted">No commits yet</span>
@@ -195,12 +196,14 @@ function ProjectCard({ p, onChanged }: { p: ProjectSummary; onChanged: () => voi
         ))}
         {!p.initialised && source.writer && (
           <button
-            className="btn btn-small btn-primary card-action"
+            className="btn btn-small card-action"
             disabled={busy}
-            onClick={() => run(async () => {
-              await source.writer!.initialise(p.id);
-              onChanged();
-            }, `Initialised ${p.name}`)}
+            onClick={() =>
+              run(async () => {
+                await source.writer!.initialise(p.id);
+                onChanged();
+              }, `Initialised ${p.name}`)
+            }
           >
             Initialise
           </button>

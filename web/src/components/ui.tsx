@@ -1,8 +1,10 @@
 import type { ReactNode } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { relativeTime } from '@shared/dates';
+import { relativeTime, toTime } from '@shared/dates';
 import type { ProjectSummary } from '@shared/types';
+import { useShell } from '../lib/app';
+import { BranchIcon, PanelLeftIcon } from './icons';
 
 export function Md({ children }: { children: string }) {
   return (
@@ -62,9 +64,7 @@ export function GitSignals({ s, compact = false }: { s: ProjectSummary; compact?
   return (
     <div className="signals">
       <span className="sig" title={g.upstream ? `Tracking ${g.upstream}` : 'No upstream branch'}>
-        <span className="sig-icon" aria-hidden>
-          ⎇
-        </span>
+        <BranchIcon size={13} />
         {g.detached ? 'detached' : (g.branch ?? '—')}
         {g.upstream && (g.ahead || g.behind) ? (
           <span className={`sync ${g.behind ? 'behind' : ''}`}>
@@ -79,7 +79,7 @@ export function GitSignals({ s, compact = false }: { s: ProjectSummary; compact?
           className="sig sig-dirty"
           title={`${u.staged} staged, ${u.unstaged} unstaged, ${u.untracked} untracked\n${u.files.join('\n')}${u.total > u.files.length ? '\n…' : ''}`}
         >
-          ● {u.total} uncommitted
+          <span className="dot dot-warn" aria-hidden /> {u.total} uncommitted
         </span>
       )}
       {u && u.total === 0 && !compact && <span className="sig muted">clean</span>}
@@ -104,5 +104,56 @@ export function Field({ label, children, hint }: { label: string; children: Reac
       {children}
       {hint && <span className="field-hint">{hint}</span>}
     </label>
+  );
+}
+
+export function Kbd({ children }: { children: ReactNode }) {
+  return <kbd className="kbd">{children}</kbd>;
+}
+
+export const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
+
+/** The one-glance state of a repo, shown as a coloured dot in the sidebar and palette. */
+export function projectState(s: ProjectSummary): { kind: 'error' | 'warn' | 'info' | 'ok' | 'muted'; label: string } {
+  const g = s.git;
+  if (s.error) return { kind: 'error', label: s.error };
+  if (g.uncommitted && g.uncommitted.total > 0) return { kind: 'warn', label: `${g.uncommitted.total} uncommitted` };
+  if (g.behind) return { kind: 'warn', label: `${g.behind} behind ${g.upstream ?? 'upstream'}` };
+  if (g.ahead) return { kind: 'info', label: `${g.ahead} to push` };
+  if (!s.initialised) return { kind: 'muted', label: 'Not initialised' };
+  if (s.status === 'archived' || s.status === 'paused') return { kind: 'muted', label: s.status };
+  if (s.stale) return { kind: 'muted', label: 'Stale' };
+  return { kind: 'ok', label: 'Clean' };
+}
+
+export function ProjectDot({ s }: { s: ProjectSummary }) {
+  const st = projectState(s);
+  return <span className={`dot dot-${st.kind}`} title={st.label} aria-label={st.label} role="img" />;
+}
+
+/** Compact age for dense rows: "now", "5m", "3h", "2d", "4w", "8mo", "2y". */
+export function shortAge(date: string | null | undefined, now = Date.now()): string {
+  const t = toTime(date);
+  if (!t) return '';
+  const s = Math.max(0, (now - t) / 1000);
+  if (s < 60) return 'now';
+  if (s < 3600) return `${Math.floor(s / 60)}m`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h`;
+  if (s < 86400 * 7) return `${Math.floor(s / 86400)}d`;
+  if (s < 86400 * 30) return `${Math.floor(s / (86400 * 7))}w`;
+  if (s < 86400 * 365) return `${Math.floor(s / (86400 * 30))}mo`;
+  return `${Math.floor(s / (86400 * 365))}y`;
+}
+
+/** The slim bar at the top of every page, like a window title bar. */
+export function PageHeader({ children }: { children: ReactNode }) {
+  const { toggleSidebar } = useShell();
+  return (
+    <header className="page-header">
+      <button className="icon-btn sidebar-toggle" onClick={toggleSidebar} aria-label="Show projects">
+        <PanelLeftIcon size={16} />
+      </button>
+      {children}
+    </header>
   );
 }
