@@ -1,5 +1,6 @@
 ---
-status: accepted
+status: superseded
+superseded_by: "0016"
 date: 2026-11-02
 author: claude-code
 ---

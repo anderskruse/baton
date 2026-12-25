@@ -1,0 +1,45 @@
+---
+date: 2026-12-25T12:57
+agent: claude-code
+person: Anders Kruse
+branch: simplify
+session: 3d2937f2-b5a9-4568-b4ac-7be705698f76
+task:
+status: in-progress
+---
+
+## Goal
+- Simplify varvar to its core: a skill that writes systematic Markdown, and a web app. Handoffs written by one fixed rule, for any agent
+- Rename varvar to baton, tagline "Where were we?"
+
+## Done
+- Rebuilt on branch simplify from main. The CLI commands, Claude Code hooks, commit-msg hook, Brainstorm, History, Team, hosted modes and cache are gone (decision 0015)
+- New .claude/skills/baton/handoff.sh: creates one handoff per session and is the git pre-commit hook that stops an agent's commit without it
+- New small server (src/) and web app (web/), new README and AGENTS.md
+- Removed varvar's hooks from ~/.claude/settings.json; installed the new hook in terrein, Codescape, inpublic and this repo (their worktrees share it)
+- Renamed to baton (decision 0016): command, skill, AGENTS.md section, web app, ~/.baton. Setup replaces the old varvar files in a repo
+
+## Verified
+- 13 tests, typecheck and web build pass
+- Overview, Handoffs, Tasks and Decisions looked at in headless Chrome with the real repos, wide and narrow
+- The hook stopped this session's own staged work until this handoff existed
+- Agent markers: Claude Code and OpenCode seen in their shells; CODEX_SANDBOX seen through codex sandbox, CODEX_THREAD_ID and GEMINI_CLI only found in their code. Cursor not tested
+- Not tested: a full session in Codex, Gemini CLI or OpenCode that gets stopped and recovers; clicking the web app's buttons in a browser (setup and status changes are tested in code)
+
+## Assumptions
+- [ ] Creating tasks, editing AGENTS.md and writing handoffs in the web app are not missed, as agents do it. If wrong: add them back to the web app.
+
+## Next
+- Press Update baton in terrein, Codescape and inpublic, so their agents get the new skill
+- Merge simplify into main if the user is happy with it
+- Later: a Trello add-on that reads task, status and session from handoffs
+
+## Open questions
+- Rename this folder and the GitHub repo from varvar to baton?
+- Close TASK-1 (GitHub mode) and TASK-2 (launch agents)? Both fall outside the simplified scope
+- Keep or delete the unmerged team-tools branch?
+
+## Gotchas
+- Until Update baton is pressed, repos keep the old varvar skill, which mentions varvar note, search and decision, which no longer exist
+- The web app must be rebuilt (npm run build) after changes in web/; the server runs from source
+- ~/.varvar still holds cache.db and sessions/ from the old version; nothing uses them

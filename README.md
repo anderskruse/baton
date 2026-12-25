@@ -1,174 +1,76 @@
-# varvar
+# baton
 
-A local web app that shows all my git repos in one place, and a skill, hooks and a CLI that make coding agents keep each repo's notes up to date. Each project gets a page for agent instructions, handoffs, decisions, tasks and a brainstorm canvas. Everything lives as files in the repos, so git is the history.
+**Where were we?**
 
-## Quick start
+Coding agents forget everything between sessions. baton makes them write it down the same way every time, and shows it for all your repos in one place.
+
+It has two parts:
+
+- **A skill** that agents follow to write handoffs, decisions and tasks as Markdown files in your repo.
+- **A web app** on your own computer that shows those files.
+
+## Start
 
 ```sh
 npm install
 npm run build
-npm link            # optional: puts `varvar` on your PATH (otherwise use `node bin/varvar.js`)
-
-varvar              # scans your folders, starts http://localhost:4319 and opens the browser
+npm link      # once, so you can run `baton` anywhere
+baton        # opens http://localhost:4319
 ```
 
-The first run creates `~/.varvar/config.yaml` with the folders it found (`~/code`, `~/src`, `~/projects`, … `/workspaces`). Edit `roots` there and press **Rescan**.
+You need Node 22.18 or newer. The first run creates `~/.baton/config.yaml`; list your code folders there under `roots`.
 
-## What it does
+Open a repo in the web app and press **Set up baton**. That adds the files below and commits nothing. When baton has changed since, the button says **Update baton**.
 
-**Overview** — one card per repo, sorted by last activity: last commit, branch and ahead/behind, uncommitted work, open branches and worktrees, the next step (from the newest handoff, else `project.yaml`), open tasks, a stale flag (active but no commit in `stale_days`), and how many commits landed since the last handoff. Filter by status and tag, search, sort. Updates live through a file watcher (plus a 60-second poll for working-tree edits).
+## The rule
 
-**Sidebar and ⌘K** — a sidebar lists every repo, most recently active first, with a dot for its state (red: scan error, amber: uncommitted or behind, blue: commits to push, green: clean, hollow: paused, archived, stale or not initialised) and how long ago it changed. ⌘K (Ctrl+K) opens a palette to jump to a project, a tab of the open project, or rescan. Light and dark follow the system setting.
+**Every commit an agent makes to your code contains an up-to-date handoff.**
 
-**Project page** — opens on the latest handoff, then:
+- Each session has one handoff. The first commit creates it and later commits update it.
+- A git hook checks it and stops the commit if the handoff is missing or incomplete. The message tells the agent what to do.
+- It works with Claude Code, Codex, Gemini CLI, OpenCode and Cursor, which mark the shell they run in.
+- Your own commits are never stopped. Neither are commits that only change notes.
 
-| Tab | What you can do |
-| --- | --- |
-| Handoff | Read the newest handoff, browse older ones, write one, or draft one from the commits since the last |
-| Agent instructions | View and edit `AGENTS.md`; warns when `CLAUDE.md` no longer points to it, or the varvar section is missing or out of date |
-| Tasks | A Backlog.md board; create tasks and drag them between statuses (each change writes the task file) |
-| Decisions | ADRs, newest first; log new ones as *proposed*, change status |
-| Brainstorm | A React Flow canvas: ideas, questions, risks and notes with labelled links; agent notes land in the Inbox; promote a node to a task or a decision |
-| History | Commits, handoffs and decisions in one timeline |
+An agent can still skip the hook with `git commit --no-verify`, and a fresh clone has no hook until an agent there follows the skill. The web app shows how many commits came after the last handoff.
 
-**Commit project notes** commits only `.project/`, `backlog/`, `AGENTS.md`, `CLAUDE.md` and the varvar skill, with a generated message that includes the handoff and decisions, and leaves anything else you have staged alone. You rarely need it: the git hooks put notes into your normal commits (see below). varvar never pushes.
-
-## Files in each repo
+## The files
 
 ```
-<repo>/
-├── AGENTS.md               canonical agent instructions
-├── CLAUDE.md               pointer: @AGENTS.md
-├── .claude/skills/varvar/  how agents read and write these notes (the varvar skill)
-├── backlog/                tasks in Backlog.md format (its CLI, board and MCP keep working)
-└── .project/
-    ├── project.yaml        name, summary, status (active/paused/archived), tags, next_step
-    ├── handoffs/           one file per session, e.g. 2026-11-01-1430-claude-code.md; newest = current
-    ├── decisions/          0001-use-react-flow.md … (front matter: status, date, author)
-    └── brainstorm.json     canvas nodes and links; sorted keys, stable ids, clean diffs
+AGENTS.md                    a short baton section that points agents to the skill
+.claude/skills/baton/       the skill, and the script that creates and checks handoffs
+.project/handoffs/           one file per session
+.project/decisions/          lasting choices, numbered
+backlog/tasks/               tasks in Backlog.md format
 ```
 
-**Initialise** (on a card, or `varvar init [path]`) creates `.project/`, `AGENTS.md` with the varvar section, the `CLAUDE.md` pointer and the varvar skill, and installs the git hooks. If the repo already has a `CLAUDE.md` with content and no `AGENTS.md`, that content moves into `AGENTS.md`. Nothing is committed.
+A handoff starts with fields other tools can read, followed by fixed sections:
 
-**Keeping repos current.** varvar owns two things in each repo: the varvar skill and the `## varvar` section of `AGENTS.md` (from its heading to the next `#` or `##` heading). When a newer varvar changes them, `varvar init` and the Claude Code `SessionStart` hook rewrite them; the rest of `AGENTS.md` is never touched. The pre-commit hook then commits the refresh along with your next commit. Edits you make inside the `## varvar` section are overwritten, so put your own rules in other sections.
+```markdown
+---
+date: 2026-11-01T14:30
+agent: claude-code
+person: Anders Kruse
+branch: main
+session: 8f3a2c
+task: TASK-12
+status: in-progress
+---
 
-## Handoffs and decisions in commits (git hooks)
-
-Nobody has to write a handoff or commit notes separately. Two git hooks make them part of the work:
-
-- **pre-commit** stages pending changes in `.project/` and `backlog/`, so the handoff and decisions land in the same commit as the code they describe. It also stages the varvar skill, and `AGENTS.md` when its only change is varvar refreshing its own section; your own `AGENTS.md` edits are never staged for you.
-- **commit-msg** adds the handoff (Done, Next, Open questions, Gotchas; empty sections left out) and the new or changed decisions to the commit message, with `Varvar-Handoff:` and `Varvar-Decision:` trailers. An existing trailer block such as `Co-Authored-By:` stays last.
-
-```
-Add parser
-
-Handoff (claude-code, 2026-11-20 22:30)
-
-Done:
-- Wrote the parser
-
-Next:
-- Wire it into the CLI
-
-Decisions:
-- 0007 Handoffs and decisions travel in commits (proposed)
-  Git hooks stage pending notes and add the handoff and decisions to the commit message.
-
-Varvar-Handoff: 2026-11-20-2230-claude-code.md
-Varvar-Decision: 0007
-Co-Authored-By: Claude <noreply@anthropic.com>
+## Goal
+## Done
+## Verified
+## Assumptions
+## Next
+## Open questions
+## Gotchas
 ```
 
-They work for any commit, by you or an agent, from any tool. They never block a commit, do nothing in repos without `.project/`, skip `git commit <paths>` (only the named paths are committed), leave an empty message alone so git still aborts, and don't touch a message twice (`--amend`). The commit that carries a handoff doesn't count as "commits since handoff".
+To connect something like Trello later: `task` finds the card, `status` moves it, and `session` tells you whether to update a comment or add one.
 
-`varvar init` and the Claude Code `SessionStart` hook install them in `.git/hooks`. They never overwrite a hook someone else wrote, and skip repos with `core.hooksPath` (husky and co.). In those cases, call `varvar git-hook pre-commit` and `varvar git-hook commit-msg "$1"` from your own hooks. `varvar setup git [PATH]` installs them by hand; `varvar setup git --remove` removes them and keeps them off in that repo (`git config varvar.hooks false`).
-
-## Agents: the varvar skill
-
-Agents keep the notes as plain files; there is no varvar server to connect to. `init` writes `.claude/skills/varvar/SKILL.md`, and the varvar section in `AGENTS.md` points every agent to it. The skill tells an agent how to:
-
-- read the latest handoff and what changed since (`git log` from its commit);
-- write a new handoff and log decisions before committing or finishing (the formats, by example);
-- add and change tasks with Backlog.md's own CLI (`npx backlog.md task create`);
-- put ideas in the brainstorm Inbox with `varvar note`, and search all repos with `varvar search`.
+## Working on baton
 
 ```sh
-varvar note "Try worktrees for parallel agents" --kind idea --agent claude-code   # kinds: idea, question, risk, note
-varvar search "live updates"                                                      # commits, handoffs, decisions, tasks in every repo
-varvar search "live updates" --repo .                                             # one repo
-```
-
-`varvar note` writes only `.project/brainstorm.json`; the note waits in the Inbox until you place or discard it. When `varvar` isn't on PATH, the `SessionStart` message gives the agent the full command. Everything else needs no varvar install, so the skill works in cloud sessions, on other machines and with any agent that can edit files.
-
-Earlier versions also ran an MCP server (`varvar mcp`). It is gone: everything it did was these files. `varvar setup claude --write` removes its old registration.
-
-## Automatic handoffs (Claude Code)
-
-```sh
-varvar setup claude               # shows what it would change (user scope: all repos)
-varvar setup claude --write       # adds the hooks to ~/.claude/settings.json and removes an old varvar MCP server
-```
-
-With `--write`, it runs `claude mcp remove varvar --scope user` if an earlier version registered the MCP server. Use `--scope project` to write `<repo>/.claude/settings.json` instead (and drop `varvar` from `<repo>/.mcp.json`). Handoffs are enforced in three layers:
-
-1. **AGENTS.md and the skill** tell every agent to read the latest handoff first, and to write a handoff and log decisions before committing or finishing.
-2. **Hooks.** `SessionStart` records when the session began, adds a short pointer to the latest handoff to Claude's context, installs the git hooks and refreshes the varvar skill and section. `PreToolUse` catches the agent's `git commit` (a command that runs it, not text that mentions it in quotes, a heredoc or a comment) and, once per HEAD, asks it to write the handoff and log decisions first, so they go into that commit; if the agent retries without one, the commit goes through. `Stop` runs after *every* turn, so it only blocks when this session changed the repo (outside the note files) and no handoff has been written since the session started. It never blocks twice in a row and gives up after two tries, so a session can't get stuck.
-3. **Fallback.** `SessionEnd` drafts a handoff from the commits since the last one, marked `auto: true, reviewed: false`, when the session still ended without one. The project page shows it as *auto, unreviewed* with a **Mark reviewed** button. For agents without hooks, use **Draft from commits** or `varvar handoff draft`.
-
-Hooks do nothing in repos without `.project/`.
-
-## Deployment modes
-
-The UI is one static build that reads everything through a single `DataSource` interface (`src/shared/datasource.ts`). `varvar-config.json` next to `index.html` picks the source; the UI hides controls the source's `capabilities` don't support.
-
-| Mode | Status | How |
-| --- | --- | --- |
-| Local | Built | `varvar` serves the build, the API and live updates on `127.0.0.1` |
-| Snapshot | Built | `varvar export --out snapshot.json`, copy `dist/web/` plus the snapshot to any static host, add `varvar-config.json` with `{"source":"snapshot"}`. Read-only; local paths are stripped |
-| GitHub | Not built yet | `{"source":"github", …}` currently shows a "not built yet" message. The file parsers in `src/shared/` are browser-safe and read through an abstract `RepoReader`, so a GitHub source can reuse them over the GitHub API |
-
-Asset URLs are relative and routing uses the URL hash, so the same build works at `/` and under `/<repo>/` on GitHub Pages.
-
-## Security
-
-- The server binds to `127.0.0.1` and rejects requests whose `Host` isn't localhost (DNS rebinding) and non-GET requests from another `Origin` or without `Content-Type: application/json` (cross-site requests). To reach it through a forwarded port, add that hostname to `allowed_hosts` in the config (or `HUB_ALLOWED_HOSTS`).
-- File reads and writes are confined to the repo (no `..`, no `.git/`, no symlinks out). Agent-facing writes (hooks, `varvar note`) touch only `.project/` and `backlog/`; the UI can also edit `AGENTS.md` and `CLAUDE.md`. The git hooks only stage `.project/`, `backlog/`, the varvar skill and varvar's own section of `AGENTS.md`.
-- No telemetry. The SQLite cache (`~/.varvar/cache.db`) only holds what a rescan rebuilds; `varvar cache clear` deletes it.
-
-## CLI
-
-```
-varvar [serve] [--port N] [--no-open]  start the web app
-varvar search QUERY [--repo PATH]    search commits, handoffs, decisions and tasks in every repo
-varvar note TEXT [--kind K] [--agent NAME] [--repo PATH]
-                                     add a note to the brainstorm Inbox
-varvar list                          overview in the terminal
-varvar init [PATH]                   initialise a repo
-varvar handoff draft [PATH]          draft an auto handoff from recent commits
-varvar setup claude [--scope user|project] [--write]
-varvar setup git [PATH] [--remove]   install (or remove) the git hooks
-varvar hook <session-start|pre-tool-use|stop|session-end>
-varvar git-hook <pre-commit|commit-msg> [ARGS]
-varvar export [--out FILE]           snapshot for static hosting
-varvar cache clear
-varvar config
-```
-
-Settings live in `~/.varvar/config.yaml` (`roots`, `repos`, `ignore`, `max_depth`, `stale_days`, `port`, `open_browser`, `allowed_hosts`). Set `VARVAR_HOME` to use another folder.
-
-## Development
-
-```sh
-npm run dev         # varvar API with reload on :4319 (next free port if taken) + Vite dev server with HMR (open the Vite URL)
-npm test            # vitest: formats, git signals, writes, agent commands, hooks, HTTP API
+npm test
 npm run typecheck
-npm run build       # dist/server (tsc) + dist/web (vite)
+npm run dev      # web app with hot reload; run `baton` next to it for the data
 ```
-
-Layout: `src/shared/` (types, file formats, the DataSource interface; browser-safe), `src/node/` (scanning, git, writes, cache, watcher), `src/server/` (Hono API + SSE), `src/hooks/`, `src/cli.ts`, and `web/` (React UI).
-
-## Not built yet
-
-- GitHub mode (GitHub App login through the Cloudflare Worker, GraphQL overview).
-- Phase 4: launching agents through ACP in their own worktrees.
-- Excalidraw attachments on the canvas.
