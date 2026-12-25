@@ -18,10 +18,10 @@ class HttpError extends Error {
   }
 }
 
-/** Only this computer's own pages may talk to baton: blocks DNS rebinding and other sites' requests. */
+/** Only this computer's own pages may talk to stafet: blocks DNS rebinding and other sites' requests. */
 function guard(req: http.IncomingMessage) {
   const { host = '', origin } = req.headers;
-  if (!LOCAL.test(host)) throw new HttpError(403, 'baton only answers on localhost');
+  if (!LOCAL.test(host)) throw new HttpError(403, 'stafet only answers on localhost');
   if (req.method === 'GET') return;
   if (origin && origin !== `http://${host}`) throw new HttpError(403, 'Request from another site');
   if (!req.headers['content-type']?.startsWith('application/json')) throw new HttpError(415, 'Send JSON');
@@ -82,9 +82,9 @@ export async function start(): Promise<void> {
   createServer(config)
     .on('error', async (e: NodeJS.ErrnoException) => {
       const running = e.code === 'EADDRINUSE' && (await fetch(`${url}/api/projects`).then((r) => r.ok, () => false));
-      if (running) return ready(`baton is already running at ${url}`);
-      console.error(`baton could not start: ${e.message}. You can change the port in ~/.baton/config.yaml.`);
+      if (running) return ready(`stafet is already running at ${url}`);
+      console.error(`stafet could not start: ${e.message}. You can change the port in ~/.stafet/config.yaml.`);
       process.exitCode = 1;
     })
-    .listen(config.port, '127.0.0.1', () => ready(`baton is running at ${url}`));
+    .listen(config.port, '127.0.0.1', () => ready(`stafet is running at ${url}`));
 }

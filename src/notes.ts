@@ -28,7 +28,7 @@ export interface Project {
   uncommitted: number;
   ahead: number;
   behind: number;
-  /** none: no .project folder yet. outdated: skill, hook or AGENTS.md section differs from this baton. */
+  /** none: no .project folder yet. outdated: skill, hook or AGENTS.md section differs from this stafet. */
   setup: 'none' | 'outdated' | 'ok';
   /** The handoff to continue from on this branch, without its body. */
   handoff: Omit<Handoff, 'body'> | null;

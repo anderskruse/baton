@@ -1,5 +1,5 @@
 #!/bin/sh
-# baton git hook and handoff helper: an agent's commit must carry this session's handoff.
+# stafet git hook and handoff helper: an agent's commit must carry this session's handoff.
 #   sh handoff.sh new       create this session's handoff, or refresh its date; prints the path
 #   sh handoff.sh install   make this script the repo's git pre-commit hook
 #   (no argument)           the check git runs before each commit; people are never blocked
@@ -69,21 +69,21 @@ END
 
 install() {
   hook=$(git rev-parse --git-path hooks/pre-commit)
-  if [ -n "$(git config core.hooksPath)" ] || { [ -f "$hook" ] && ! grep -qE '(baton|varvar) git hook' "$hook"; }; then
-    echo "baton: this repo has its own git hooks. Add this line to its pre-commit hook: sh .claude/skills/baton/handoff.sh" >&2
+  if [ -n "$(git config core.hooksPath)" ] || { [ -f "$hook" ] && ! grep -qE '(stafet|baton|varvar) git hook' "$hook"; }; then
+    echo "stafet: this repo has its own git hooks. Add this line to its pre-commit hook: sh .claude/skills/stafet/handoff.sh" >&2
     exit 1
   fi
   mkdir -p "$(dirname "$hook")"
   [ "$self" -ef "$hook" ] || cp "$self" "$hook"
   chmod +x "$hook"
-  # baton used to be called varvar, which also had a commit-msg hook.
+  # stafet used to be called varvar, which also had a commit-msg hook.
   old=$(dirname "$hook")/commit-msg
   if [ -f "$old" ] && grep -q '# varvar git hook' "$old"; then rm "$old"; fi
 }
 
 stop() {
   cat >&2 <<END
-baton: commit stopped. $1
+stafet: commit stopped. $1
 
 1. Run: sh "$self" new
    It prints this session's handoff file (the same file for the whole session).
@@ -101,7 +101,7 @@ check() {
     [ -e "$(git rev-parse --git-path $f)" ] && exit 0
   done
   work=$(git diff --cached --name-only -- . ':(exclude).project' ':(exclude)backlog' \
-    ':(exclude)AGENTS.md' ':(exclude)CLAUDE.md' ':(exclude).claude/skills/baton' ':(exclude).claude/skills/varvar')
+    ':(exclude)AGENTS.md' ':(exclude)CLAUDE.md' ':(exclude).claude/skills/stafet' ':(exclude).claude/skills/baton' ':(exclude).claude/skills/varvar')
   [ -n "$work" ] || exit 0
 
   file=''

@@ -1,15 +1,15 @@
 ---
-name: baton
+name: stafet
 description: Keep this repo's project notes (handoffs, decisions, tasks) as Markdown files. Use at the start of a session to read the latest handoff, before every commit to update this session's handoff, and when the user asks for a handoff or makes a lasting choice.
 ---
 
-# baton project notes
+# stafet project notes
 
-Notes are plain files: handoffs and decisions in `.project/`, tasks in `backlog/`. Git is the history and the baton web app shows them for all repos.
+Notes are plain files: handoffs and decisions in `.project/`, tasks in `backlog/`. Git is the history and the stafet web app shows them for all repos.
 
 ## At the start
 
-1. `sh .claude/skills/baton/handoff.sh install` sets up the git hook in this clone. It is safe to repeat.
+1. `sh .claude/skills/stafet/handoff.sh install` sets up the git hook in this clone. It is safe to repeat.
 2. Read the handoff to continue from: the newest one from your branch, or the newest of all if the branch has none.
    ```sh
    grep '^date:' .project/handoffs/*.md | sort -k2 | tail -5
@@ -23,7 +23,7 @@ Notes are plain files: handoffs and decisions in `.project/`, tasks in `backlog/
 
 Before each commit, or when the user asks for a handoff:
 
-1. `sh .claude/skills/baton/handoff.sh new` creates the file, fills in the front matter and prints the path. Later in the same session it returns the same file with a new date. If it creates a second file for your session, delete that and keep editing the first.
+1. `sh .claude/skills/stafet/handoff.sh new` creates the file, fills in the front matter and prints the path. Later in the same session it returns the same file with a new date. If it creates a second file for your session, delete that and keep editing the first.
 2. Update every section so it describes the whole session so far. Write `- None` in an empty one.
 3. `git add` the handoff together with the code, plus any decisions and tasks you changed.
 4. In the commit message, say what changed and why, and the next step if there is one.

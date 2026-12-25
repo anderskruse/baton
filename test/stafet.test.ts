@@ -10,13 +10,13 @@ import { parseHandoff, parseTask, withStatus } from '../src/notes.ts';
 import { AGENTS_SECTION, findRepos, readProject, setStatus, setUp, withSection, type Config } from '../src/repos.ts';
 import { createServer } from '../src/server.ts';
 
-const SKILL = '.claude/skills/baton';
+const SKILL = '.claude/skills/stafet';
 const MARKERS = /^(CLAUDE|CODEX|GEMINI|OPENCODE|CURSOR|AI_AGENT|GIT_)/;
 const PERSON = Object.fromEntries(Object.entries(process.env).filter(([k]) => !MARKERS.test(k)));
 const CLAUDE = { ...PERSON, CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 's1' };
 
 function tempRepo() {
-  const root = mkdtempSync(path.join(os.tmpdir(), 'baton-'));
+  const root = mkdtempSync(path.join(os.tmpdir(), 'stafet-'));
   const repo = path.join(root, 'demo');
   mkdirSync(repo);
   const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, env: PERSON, encoding: 'utf8' }).trim();
@@ -126,14 +126,15 @@ describe('setup', { concurrency: true }, () => {
     assert.equal(withSection(withSection('')), AGENTS_SECTION);
   });
 
-  test("replaces varvar's old hooks and skill but never someone else's", async () => {
+  test("replaces the hooks and skills of its earlier names but never someone else's", async () => {
     const r = tempRepo();
     r.write('.git/hooks/pre-commit', '#!/bin/sh\n# varvar git hook: old\n');
     r.write('.claude/skills/varvar/SKILL.md', 'old');
+    r.write('.claude/skills/baton/handoff.sh', 'old');
     r.write('.git/hooks/commit-msg', '#!/bin/sh\n# varvar git hook: old\n');
     assert.equal(await setUp(r.repo), '');
     assert.ok(!existsSync(path.join(r.repo, '.git/hooks/commit-msg')));
-    assert.ok(!existsSync(path.join(r.repo, '.claude/skills/varvar')));
+    for (const old of ['varvar', 'baton']) assert.ok(!existsSync(path.join(r.repo, '.claude/skills', old)));
 
     r.write('.git/hooks/pre-commit', '#!/bin/sh\necho mine\n');
     chmodSync(path.join(r.repo, '.git/hooks/pre-commit'), 0o755);

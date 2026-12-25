@@ -69,7 +69,7 @@ function Signals({ p }: { p: Project }) {
       {p.ahead > 0 && <Badge>{p.ahead} to push</Badge>}
       {p.behind > 0 && <Badge>{p.behind} behind</Badge>}
       {!!p.handoff?.openAssumptions && <Badge tone="accent">{p.handoff.openAssumptions} unchecked assumptions</Badge>}
-      {p.setup === 'outdated' && <Badge>baton outdated</Badge>}
+      {p.setup === 'outdated' && <Badge>stafet outdated</Badge>}
     </div>
   );
 }
@@ -208,7 +208,7 @@ function ProjectPage({ id, tab, onChange }: { id: string; tab: string; onChange:
         <h1>{p.name}</h1>
         <Signals p={p} />
         <span className="grow" />
-        {p.setup !== 'ok' && <button className="primary" onClick={() => act('setup', {})}>{p.setup === 'none' ? 'Set up baton' : 'Update baton'}</button>}
+        {p.setup !== 'ok' && <button className="primary" onClick={() => act('setup', {})}>{p.setup === 'none' ? 'Set up stafet' : 'Update stafet'}</button>}
       </header>
       {(message || error) && <p className="notice" role="alert">{message || error}</p>}
       {p.summary && <p className="muted">{p.summary}</p>}
@@ -226,12 +226,12 @@ function App() {
   const [id, tab = 'handoffs'] = useHash();
   const { data: projects, error, load } = useApi<Project[]>('');
   const [filter, setFilter] = useState('');
-  useEffect(() => { document.title = id ? `${id} · baton` : 'baton'; }, [id]);
+  useEffect(() => { document.title = id ? `${id} · stafet` : 'stafet'; }, [id]);
   const shown = (projects ?? []).filter((p) => `${p.id} ${p.name} ${p.branch}`.toLowerCase().includes(filter.toLowerCase()));
   return (
     <div className="app">
       <aside>
-        <a className="brand" href="#/">baton<small>Where were we?</small></a>
+        <a className="brand" href="#/">stafet<small>Where were we?</small></a>
         <input type="search" placeholder="Filter repos" aria-label="Filter repos" value={filter} onChange={(e) => setFilter(e.target.value)} />
         <nav className="list">
           {shown.map((p) => (
